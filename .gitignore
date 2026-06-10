@@ -1,51 +1,22 @@
-# Standard .gitignore for siloai project
-
-# Python artifacts
-__pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-*.so
-*.dylib
-*.egg-info/
-dist/
-build/
-.eggs/
-*.egg
-pip-wheel-metadata/
-.cache/
-.coverage
-.pytest_cache/
-.tox/
-venv/
-env/
-.venv/
-
-# Node.js artifacts
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-package-lock.json
-
-# Operating system files
-.DS_Store
-Thumbs.db
-
-# Editor directories and files
-.idea/
-.vscode/
-*.swp
-
-# VM images and seeds
-*.img
+# build artifacts / local state
+*.tar
+*.tar.gz
 *.qcow2
-*.iso
-cloud_init/*-seed.img
+*.log
+.dl/
+dl/
 
-# Secrets
-.env
-secrets/
+# editor / OS cruft
+*.swp
+.DS_Store
+dist/
 
-# Misc
-__pypackages__/
+# python bytecode caches (lib/ and test/ helpers)
+__pycache__/
+*.pyc
+
+# Local planning, notes, and delivery records (never tracked in public repo)
+tickets/
+delivery/
+drafts/
+brudnopis/
