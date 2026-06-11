@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# silo-session <command> [args...] — main process of a persistent siloai container (run.sh, persist != never):
+# start <command> in the detached tmux session `main`, then stay alive until that session ends, so the
+# container (--rm) is reaped when the agent exits and survives a detach (tmux Ctrl-b d).
+# WHY: run.sh bind-mounts this file from the host over the baked copy, so images built before it work too.
+set -u
+[ "$#" -ge 1 ] || { echo "usage: silo-session <command> [args...]" >&2; exit 2; }
+printf -v command '%q ' "$@"
+tmux new-session -d -s main "$command" || exit
+while tmux has-session -t main 2>/dev/null; do sleep 1; done

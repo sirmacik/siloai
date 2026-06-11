@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# silo-vm-run [options] -- <command> [args...] — guest side of a silo-vm.sh launch, run over ssh.
+#
+#   --share virtiofs|9p --workdir DIR   mount the host share `workdir` at DIR and start there
+#   --cd DIR                            start in DIR instead (a project's working directory inside DIR)
+#   --home-share virtiofs|9p            mount the host share `home` (a project home) at /home/dev
+#   --home-mask REL                     hide /home/dev/REL under an empty tmpfs (repeatable; a flagged cache)
+#   --masks-only                        apply the --home-mask options and exit (a reconnect to a live VM)
+#   --strict                            every share must mount (hardened launch); otherwise exit 2
+#   --env-file FILE [--env-required]    source the scp'd 0600 secret file, then remove it
+#   --scoped                            HOME and the XDG dirs of a scoped or project home
+#   --harden --preserve NAME,...        drop to dev with setpriv (no privileges, no capabilities, limits)
+#   --tmux NAME | --login-shell | --command   how to start: the command in tmux session NAME,
+#                                       a login shell, or one shell command string (the exec seam)
+#
+# WHY: silo-vm.sh copies this file into each VM overlay, so golden images built before it work too, and
+# the launch needs one quoting level on the ssh command line instead of nested printf %q strings.
+set -u
+# WARN: --mount-mask runs as root (sudo, from apply_home_masks). The home is workload-writable, so a path component can
+# change between the check and the mount: the tmpfs goes on /proc/self/fd/N, the directory opened (O_DIRECTORY and
+# O_NOFOLLOW, so a FIFO or symlink swapped in fails at once instead of blocking or being followed) and found still at
+# <path>, never on whatever <path> names later. A rename between that check and the mount would leave <path>
+# uncovered, so the mask counts only if <path>, opened again, is the root of the new tmpfs mount.
+# WHY: LIBMOUNT_FORCE_MOUNT2, because libmount's fd-based mount API (2.39+) refuses a /proc/self/fd target, while
+# mount(2) takes it.
+if [ "${1:-}" = --mount-mask ]; then
+  case "${2:-}" in /home/dev/?*) ;; *) echo "silo-vm-run: bad home mask ${2:-}" >&2; exit 2 ;; esac
+  exec python3 -I - "$2" "$3" <<'PY'
+import os, re, subprocess, sys
+
+path, opts = sys.argv[1], sys.argv[2]
+changed = "silo-vm-run: home mask ~/%s changed after it was checked" % path[len("/home/dev/"):]
+
+def fail(detail=""):
+    print(changed + (" (%s)" % detail if detail else ""), file=sys.stderr)
+    sys.exit(2)
+
+def open_dir():
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError as e:
+        fail(e.strerror)
+    if os.readlink("/proc/self/fd/%d" % fd) != path:
+        fail()
+    return fd
+
+def mounts():
+    table = {}
+    with open("/proc/self/mountinfo", "rb") as f:
+        for line in f:
+            # WHY: fields are split on literal spaces; the kernel escapes only space, tab, newline and backslash
+            # in a path, so a \r, \v or \f stays raw and bytes.split() would cut the mount point there.
+            pre, post = line.rstrip(b"\n").split(b" - ", 1)
+            fields = pre.split(b" ")
+            point = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), fields[4])
+            table[fields[0].decode()] = (fields[2].decode(), fields[3], os.fsdecode(point), post.split(b" ")[0])
+    return table
+
+def mnt_id(fd):
+    with open("/proc/self/fdinfo/%d" % fd) as f:
+        for line in f:
+            if line.startswith("mnt_id:"):
+                return line.split()[1]
+    return None
+
+fd = open_dir()
+before = mounts()
+env = dict(os.environ, LIBMOUNT_FORCE_MOUNT2="always")
+rc = subprocess.run(["mount", "--no-canonicalize", "-t", "tmpfs", "-o", opts, "tmpfs", "/proc/self/fd/%d" % fd],
+                    env=env, pass_fds=(fd,)).returncode
+if rc:
+    sys.exit(rc)
+new = [m for m in mounts().items() if m[0] not in before]
+if len(new) != 1:
+    fail("no single new mount")
+new_id, (dev, root, point, fstype) = new[0]
+again = open_dir()
+st = os.fstat(again)
+if ((fstype, root, point, mnt_id(again)) != (b"tmpfs", b"/", path, new_id)
+        or "%d:%d" % (os.major(st.st_dev), os.minor(st.st_dev)) != dev):
+    fail("the new tmpfs is not at the path")
+PY
+fi
+share="" workdir="" cd_dir="" home_share="" strict=0
+env_file="" env_required=0 scoped=0 harden=0 preserve="" mode=command name="" stage=control masks_only=0
+home_masks=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --share)        share="$2"; shift ;;
+    --workdir)      workdir="$2"; shift ;;
+    --cd)           cd_dir="$2"; shift ;;
+    --home-share)   home_share="$2"; shift ;;
+    --home-mask)    home_masks+=( "$2" ); shift ;;
+    --masks-only)   masks_only=1 ;;
+    --strict)       strict=1 ;;
+    --env-file)     env_file="$2"; shift ;;
+    --env-required) env_required=1 ;;
+    --scoped)       scoped=1 ;;
+    --harden)       harden=1 ;;
+    --preserve)     preserve="$2"; shift ;;
+    --tmux)         mode=tmux; name="$2"; shift ;;
+    --login-shell)  mode=shell ;;
+    --command)      mode=command ;;
+    --as-dev)       stage=dev ;;
+    --)             shift; break ;;
+    *)              echo "silo-vm-run: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+start_dir="${cd_dir:-${workdir:-/home/dev}}"
+
+start() {
+  case "$mode" in
+    tmux)    printf -v inner '%q ' "$@"; exec tmux new -A -s "$name" "$inner" ;;
+    shell)   exec bash -il ;;
+    command) exec bash -c "$1" ;;
+  esac
+}
+
+if [ "$stage" = dev ]; then
+  ulimit -u 256; ulimit -f 1048576
+  cd "$start_dir" || exit 2
+  start "$@"
+fi
+
+# mount_share <fstype> <tag> <dir> — mount a host share; with --strict a failure stops the launch.
+mount_share() {
+  local mount_args
+  case "$1" in
+    virtiofs) mount_args=( -t virtiofs "$2" "$3" ) ;;
+    9p)       mount_args=( -t 9p -o trans=virtio,version=9p2000.L,access=any,msize=262144 "$2" "$3" ) ;;
+    *)        echo "silo-vm-run: unknown share $1" >&2; exit 2 ;;
+  esac
+  ! findmnt -rn --mountpoint "$3" >/dev/null 2>&1 || return 0
+  if [ "$strict" = 1 ]; then
+    sudo mkdir -p "$3" && sudo mount "${mount_args[@]}" && mountpoint -q "$3" || exit 2
+  else
+    sudo mkdir -p "$3"; sudo mount "${mount_args[@]}" 2>/dev/null || true
+  fi
+}
+
+# WHY: resolve_mask prints the resolved mask path (empty for a link) and returns 1 only for a missing path. The
+# control user cannot search the dev-owned 0700 home, so its own realpath reports EACCES for a cache that is there;
+# the target is resolved through sudo, and only ENOENT counts as absence.
+resolve_mask() {
+  local out
+  if out="$(sudo realpath -e -- "$1" 2>/dev/null)"; then printf '%s\n' "$out"; return 0; fi
+  if sudo test -L "$1"; then printf '\n'; return 0; fi
+  if out="$(sudo env LC_ALL=C stat -c %F -- "$1" 2>&1)"; then printf '\n'; return 0; fi
+  case "$out" in *"No such file or directory"*) return 1 ;; esac
+  echo "silo-vm-run: cannot inspect home mask ${1#/home/dev/}: $out" >&2
+  exit 2
+}
+
+# apply_home_masks — mount an empty tmpfs over each --home-mask under /home/dev; any failure stops the launch.
+# WARN: the home is a live host share the workload can write, so a mask path that is (or runs through) a symlink is
+# refused rather than followed; the tmpfs would otherwise cover whatever guest path the link names.
+apply_home_masks() {
+  local m t real uid gid
+  [ "${#home_masks[@]}" -gt 0 ] || return 0
+  uid="$(id -u dev)" && gid="$(id -g dev)" || { echo "silo-vm-run: no dev user for the cache masks" >&2; exit 2; }
+  for m in "${home_masks[@]}"; do
+    case "/$m/" in //|*/../*|*/./*|*//*) echo "silo-vm-run: bad home mask $m" >&2; exit 2 ;; esac
+    t="/home/dev/$m"
+    ! findmnt -rn --mountpoint "$t" >/dev/null 2>&1 || continue
+    real="$(resolve_mask "$t")" || { [ "$?" = 1 ] && continue; exit 2; }
+    [ "$real" = "$t" ] || { echo "silo-vm-run: home mask ~/$m is not a plain directory" >&2; exit 2; }
+    sudo "$(readlink -f -- "$0")" --mount-mask "$t" "rw,nosuid,nodev,size=4g,mode=0700,uid=$uid,gid=$gid" \
+      || { echo "silo-vm-run: could not hide ~/$m" >&2; exit 2; }
+  done
+}
+
+if [ "$masks_only" = 1 ]; then
+  apply_home_masks
+  exit 0
+fi
+
+# WHY: an ssh command runs a non-login shell (no /etc/profile.d), and ssh -t forwards the host TERM,
+# which the guest's terminfo may not know.
+export TERM=xterm-256color PATH="/opt/npm-global/bin:/opt/siloai/bin:/opt/mise/shims:/usr/local/bin:$PATH" \
+  MISE_DATA_DIR=/opt/mise MISE_CONFIG_DIR=/etc/mise
+if [ "$scoped" = 1 ]; then
+  export HOME=/home/dev XDG_CONFIG_HOME=/home/dev/.config XDG_DATA_HOME=/home/dev/.local/share \
+    XDG_STATE_HOME=/home/dev/.local/state XDG_CACHE_HOME=/home/dev/.cache LLM_USER_PATH=/home/dev/.config/llm
+fi
+# WARN: the secret file is sourced before the home share is mounted over /home/dev, where it was copied.
+if [ -n "$env_file" ]; then
+  if [ -f "$env_file" ]; then
+    # shellcheck disable=SC1090
+    . "$env_file"; rm -f "$env_file"
+  elif [ "$env_required" = 1 ]; then
+    exit 2
+  fi
+fi
+if [ -n "$share" ] && [ -n "$workdir" ]; then
+  mount_share "$share" workdir "$workdir"
+fi
+if [ -n "$home_share" ]; then
+  cd / || exit 2
+  mount_share "$home_share" home /home/dev
+  apply_home_masks
+fi
+[ "$harden" = 1 ] || cd "$start_dir" 2>/dev/null || cd /home/dev
+if [ "$harden" = 1 ]; then
+  self=( "$0" --as-dev --workdir "$start_dir" )
+  case "$mode" in tmux) self+=( --tmux "$name" ) ;; shell) self+=( --login-shell ) ;; command) self+=( --command ) ;; esac
+  exec sudo --preserve-env="$preserve" setpriv --reuid=dev --regid=dev --init-groups --no-new-privs \
+    --bounding-set=-all --inh-caps=-all --ambient-caps=-all "${self[@]}" -- "$@"
+fi
+start "$@"

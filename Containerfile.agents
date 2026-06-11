@@ -1,0 +1,50 @@
+# siloai — distro-neutral agent stages (ticket-132). Nothing from agent-build ships but /opt/npm-global and
+# /out/agy: build.sh builds each stage once by --target and tags it siloai-agent-build:latest and
+# siloai-agent-<agent>:<version>; the base (Containerfile), custom and project builds copy them from there,
+# whatever the distro. See docs/building-images.md.
+# WARN: Docker BuildKit must build this file too; keep it free of image references in COPY --from.
+ARG AGENT_BUILD_BASE=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+# --- agent-build: Node 24 (NodeSource) on a pinned Debian ------------------------------------------
+FROM ${AGENT_BUILD_BASE} AS agent-build
+LABEL io.siloai.managed="true"
+ENV DEBIAN_FRONTEND=noninteractive \
+    NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false \
+    NPM_CONFIG_PREFIX=/opt/npm-global \
+    PATH=/opt/npm-global/bin:/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    set -eux; \
+    rm -f /etc/apt/apt.conf.d/docker-clean; \
+    printf 'Acquire::Retries "5";\nAcquire::http::Timeout "120";\nAcquire::https::Timeout "120";\n' > /etc/apt/apt.conf.d/80-siloai-retries; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
+    install -m0755 -d /etc/apt/keyrings; \
+    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg; \
+    chmod go+r /etc/apt/keyrings/nodesource.gpg; \
+    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_26.x nodistro main\n' "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/nodesource.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends nodejs; \
+    mkdir -p /opt/npm-global /out; \
+    node --version; npm --version
+# WHY (ticket-137): a release-age window for every npm dependency installed on this builder (npm 11.19 has
+# min-release-age; Fedora's npm 10.9 does not, so agents never install there). The agent package itself is
+# exempt (lib/common.sh npm_release_age_excludes): its exact version is chosen before the build, by the rebuild
+# cooldown or a critical bypass. NPM_MIN_RELEASE_AGE=0 turns the window off.
+ARG NPM_MIN_RELEASE_AGE=7
+ENV NPM_CONFIG_MIN_RELEASE_AGE=${NPM_MIN_RELEASE_AGE}
+WORKDIR /build
+COPY lib/common.sh ./common.sh
+COPY lib/70-npm-agents.sh lib/35-antigravity.sh ./
+
+FROM agent-build AS agent-claude
+ARG CLAUDE_VERSION=latest
+RUN --mount=type=cache,target=/root/.npm bash 70-npm-agents.sh @anthropic-ai/claude-code "$CLAUDE_VERSION"
+
+FROM agent-build AS agent-codex
+ARG CODEX_VERSION=latest
+RUN --mount=type=cache,target=/root/.npm bash 70-npm-agents.sh @openai/codex "$CODEX_VERSION"
+
+FROM agent-build AS agent-agy
+ARG AGY_VERSION=latest
+RUN ANTIGRAVITY_DIR=/out AGY_VERSION="$AGY_VERSION" ANTIGRAVITY_REQUIRED=1 bash 35-antigravity.sh
