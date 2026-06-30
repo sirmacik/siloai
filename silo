@@ -1,0 +1,553 @@
+#!/usr/bin/env bash
+# silo — composable entrypoint for siloai agents.
+#
+#   silo [env…] <agent> [-- agent-args]
+#
+# The LAST token is the agent; earlier tokens are the environment:
+#   env:    c | container   (default)   ·   vm   ·   x | iso   (isolated)   ·   p | print
+#           @<variant>   a silo.yaml variant (--variant; same as SILOAI_VARIANT=<variant>; @default = none)
+#   agent:  name or letter — claude=c  codex=cx
+#           antigravity/agy=a  vibe=v  vibe-acp=va  pi  shell=s   (also `regen`, any cmd)
+#
+#   silo v            container vibe          silo c          container claude
+#   silo vm c         vm claude               silo x v        isolated vibe
+#   silo x vm cx      isolated vm codex       silo claude -- --version
+#   silo p c -- "fix X"   one-shot claude: prints the response and exits (no tmux; for tests/CI)
+#   silo @ci c        claude in the project tree's `ci` variant (image/home/harden/network from silo.yaml)
+#
+# `print` runs the agent's own non-interactive command (claude -p, codex exec, vibe -p,
+# …) so it answers and exits without awaiting input. Distro tokens: deb/fed/tw. Sessions: silo ls |
+# attach [name] | stop <name>|--all | new <…>
+# Project homes (adr-009): silo init [--containerfile] [DIR] | silo home sync [--dry-run] [-v]
+#   | silo init --register [NAME] [DIR]   (adr-015: config in ~/.config/siloai/projects/NAME, nothing written to DIR)
+#   | silo build [--no-cache] [--context-only]   (image silo-<name>-<tree-id>:latest from the project Containerfile)
+#   | silo images [--json]   (read-only: registered project image tags + built status, and stacks.d stacks)
+#   | silo auth list|status|clone <src> [<dst>] [--safe]  (on-demand auth session cloning between silos; --safe skips rotating Claude/Codex OAuth files)
+#   | silo auth login <agent>... [--force] [@<variant>]  (agent login inside this silo: codex (device auth), agy, gh, pi, vibe, claude; cx/a/v/c aliases)
+#   | silo auth refresh [<target>] [--agent <name>...] [--dry-run] [--yes] [--force]  (claude/codex logins from the host home)
+#   | silo browser init|build|up|down|status     (Playwright/chrome-devtools sidecar, silo.yaml browser: true)
+#   | silo snapshot list|review <run>|diff <run>|drop <run>   (variant workspace: snapshot; never writes the project)
+# silo --version | -V   the pack's PACK-INFO.json version, else the Git revision of this checkout, else "unknown"
+set -euo pipefail
+# self-locate even when invoked via a ~/.local/bin symlink, so run.sh/silo-vm.sh
+# (its siblings in the repo) are found regardless of how silo was called.
+if [ -L "$0" ]; then _self="$(readlink -f "$0")"; else _self="$0"; fi
+_here_d="${_self%/*}"; [ "$_here_d" != "$_self" ] || _here_d=.
+HERE="$(cd "${_here_d:-/}" && pwd -P)"
+# shellcheck source=lib/common.sh
+. "$HERE/lib/common.sh"
+# shellcheck source=lib/launch.sh
+. "$HERE/lib/launch.sh"
+
+usage() { awk 'NR == 1 { next } /^set -euo pipefail/ { exit } { sub(/^# ?/, ""); print }' "$(readlink -f "$0")"; }
+
+_silo_help_requested() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -h|--help) return 0 ;;
+      --) break ;;
+    esac
+  done
+  return 1
+}
+
+_run_init() {
+  # WHY: the new tree builds FROM the image of the installed layer (base, custom or org); with
+  # layer = "org" it also gets the work profile. siloai_image defaults the layer to base too.
+  local init_layer org init_distro cfg_distro
+  local -a init_org
+  if _silo_help_requested "$@"; then
+    siloai_core home_snapshot init "$@"
+    return
+  fi
+  siloai_config_load
+  init_layer="${SILOAI_LAYER:-}"
+  [ -n "$init_layer" ] || _siloai_config_get_var init_layer defaults layer
+  init_layer="${init_layer:-base}"
+  case "$init_layer" in base|custom|org) ;;
+    *) echo "silo: init: layer '$init_layer' is not base, custom or org" >&2; return 2 ;; esac
+  init_org=( --layer "$init_layer" )
+  if [ "$init_layer" = org ]; then
+    _siloai_org_var org || return 2; init_org+=( --org "$org" )
+  fi
+  # WHY: every layer's images exist only for the distro bootstrap.sh built ([defaults] distro);
+  # write it into silo.yaml, or a Fedora-only host gets a project naming Debian images.
+  cfg_distro="${SILOAI_DISTRO:-}"
+  [ -n "$cfg_distro" ] || _siloai_config_get_var cfg_distro defaults distro
+  if [ -n "$cfg_distro" ]; then
+    _siloai_distro_var init_distro || return 2; init_org+=( --distro "$init_distro" )
+  fi
+  siloai_core home_snapshot init --start "$PWD" ${init_org[@]+"${init_org[@]}"} "$@"
+}
+
+_prompt_choice() {
+  local reply
+  while :; do
+    printf 'Choice [i/r/n] (default: r): ' >&2
+    IFS= read -r reply || { printf '\n' >&2; echo r; return 0; }
+    case "${reply,,}" in
+      i|init|y|yes) echo i; return 0 ;;
+      ''|r|run)     echo r; return 0 ;;
+      n|never)      echo n; return 0 ;;
+      *) printf "silo: unrecognized choice '%s'; answer i, r or n\n" "$reply" >&2 ;;
+    esac
+  done
+}
+
+# WHY: a tree fresh from `silo init` cannot launch before `silo build` (and, outside Git, `workspace: cwd`),
+# so `[i]` shows where init writes, then stops with those steps instead of continuing into a failing launch.
+_prompt_init() {
+  local dest reply here home repo in_git=0
+  here="$(pwd -P)"
+  dest="$(siloai_core home_snapshot default-init-dir --start "$here")" || return 2
+  if [ "$dest" != "$here" ]; then in_git=1; fi
+  home="$( [ -n "${HOME:-}" ] && cd "$HOME" 2>/dev/null && pwd -P || true)"
+  if [ "$dest" = / ] || { [ -n "$home" ] && { [ "$dest" = "$home" ] || [ "${home#"$dest"/}" != "$home" ]; }; }; then
+    if [ "$in_git" = 1 ]; then
+      repo="$(siloai_core home_snapshot git-root --start "$here" 2>/dev/null || echo "$here")"
+      if [ -n "$home" ] && [ "$repo" != "$home" ] && [ "${home#"$repo"/}" = "$home" ]; then
+        printf 'silo: refusing to run silo init in %s: %s is a Git repo directly in your home, and silo init puts the project tree beside the repo\n' \
+          "$dest" "$repo" >&2
+        printf '  move it into a subdirectory such as ~/Projekty, or use: silo x <agent> (isolated: no workspace mount)\n' >&2
+      else
+        printf 'silo: refusing to run silo init in %s: your home directory is inside the Git repo %s, and silo init puts the project tree beside the repo\n' \
+          "$dest" "$repo" >&2
+        printf '  run silo init DIR for a project directory, or use: silo x <agent> (isolated: no workspace mount)\n' >&2
+      fi
+    else
+      printf 'silo: refusing to run silo init in %s: it is %s; run silo init DIR for a project directory instead\n' \
+        "$dest" "$([ "$dest" = "$home" ] && echo 'your home directory' || echo 'an ancestor of your home directory')" >&2
+    fi
+    return 2
+  fi
+  printf 'silo: silo init will create %s/.silo/ and %s/.silo-home/\n' "$dest" "$dest" >&2
+  if [ "$in_git" = 1 ]; then
+    printf '  (%s is inside a Git work tree, so the project tree goes beside it)\n' "$PWD" >&2
+    printf 'Initialize %s? [y/N]: ' "$dest" >&2
+    IFS= read -r reply || reply=""
+    case "${reply,,}" in y|yes) ;; *) echo 'silo: init cancelled' >&2; return 1 ;; esac
+  fi
+  _run_init "$dest" || return $?
+  printf '\nsilo: initialized %s. Next steps:\n' "$dest" >&2
+  if [ "$in_git" = 0 ]; then
+    printf '  - %s is not in a Git work tree: set `workspace: cwd` in %s/.silo/silo.yaml\n' "$PWD" "$dest" >&2
+  fi
+  printf '  - build the project image: silo build\n' >&2
+  printf '  - then launch again: silo <agent>\n' >&2
+  return 0
+}
+
+_maybe_prompt_init_or_nosilo() {
+  [ "$print" = 0 ] && [ "${SILOAI_PRINT:-0}" != 1 ] || return 0
+  [ -z "${SILOAI_DRYRUN:-}" ] || return 0
+  [ -z "${SILOAI_NO_INIT_PROMPT:-}" ] || return 0
+  [ ! -e "$PWD/.nosilo" ] && [ ! -L "$PWD/.nosilo" ] || return 0
+  [ -t 0 ] && [ -t 1 ] || return 0
+  local choice
+  # WHY: none of [i/r/n] can succeed where the launch would refuse the workspace; report that instead of
+  # offering them, and never leave a .nosilo behind.
+  # shellcheck source=lib/data-policy.sh
+  . "$HERE/lib/data-policy.sh"
+  LAUNCH_ISOLATED=0 siloai_workspace_precheck "$agent" || exit 2
+  printf 'silo: no .silo/silo.yaml found for %s.\n' "$PWD" >&2
+  printf '  [i] Run `silo init` (with auth detection), then stop with the next steps\n' >&2
+  printf '  [r] Run ad-hoc without `silo.yaml` (once)\n' >&2
+  printf '  [n] Run ad-hoc and write `.nosilo` here (this directory only)\n' >&2
+  choice="$(_prompt_choice)"
+  case "$choice" in
+    i)
+      _prompt_init
+      exit $?
+      ;;
+    n)
+      if [ -L "$PWD/.nosilo" ] || [ -e "$PWD/.nosilo" ]; then
+        echo "silo: refusing to overwrite existing $PWD/.nosilo" >&2
+        return 2
+      fi
+      ( set -C; printf '# siloai: skip interactive init prompt in this directory only\n' > "$PWD/.nosilo" )
+      printf 'silo: wrote %s/.nosilo (not inherited by subdirectories)\n' "$PWD" >&2
+      ;;
+  esac
+}
+
+data_command() {
+  [ "$#" = 1 ] || [ "$#" = 4 ] || { echo "usage: silo data <agent> [import <source-file> <home-relative-target>]" >&2; return 2; }
+  ! siloai_launch_isolated || { echo "silo: isolated mode has no scoped host state" >&2; return 2; }
+  local canon rt
+  canon="$(siloai_agent_canon "$1")"
+  rt="$(siloai_runtime)"
+  . "$HERE/lib/data-policy.sh"
+  SILOAI_DATA_PROFILE=scoped siloai_data_policy "$canon" "$rt" "$(siloai_image)" ""
+  if [ "$#" = 4 ]; then
+    [ "$2" = import ] || { echo "silo: expected 'import'" >&2; return 2; }
+    siloai_core state_store import --home "$DATA_HOME" --config "$DATA_CONFIG" --source "$3" --target "$4"
+  fi
+  printf 'home: %s\nconfig: %s\n' "$DATA_HOME" "$DATA_CONFIG"
+}
+
+diagnostics_command() {
+  [ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo 'usage: silo diagnostics <agent> [vm]' >&2; return 2; }
+  local canon rt
+  canon="$(siloai_agent_canon "$1")"
+  rt="$(siloai_runtime)"
+  if [ "$#" = 2 ]; then
+    [ "$2" = vm ] || { echo 'silo: diagnostics adapter must be vm' >&2; return 2; }
+    rt=vm
+  fi
+  . "$HERE/lib/data-policy.sh"
+  SILOAI_DATA_PROFILE=scoped SILOAI_DRYRUN=1 siloai_data_policy "$canon" "$rt" "$(siloai_image)" ""
+  printf '%s\n' "$DATA_PLAN_JSON" | siloai_core diagnostics report --policy -
+}
+
+# --- session management (t34): a live persistent session is a container labelled
+# siloai.managed=1 (run.sh starts it detached when persist != never). Works across
+# podman/docker; reconnect = `tmux attach` inside it. ---
+# live persistent-VM rows from the registry (same columns as the container rows). (t34)
+_vm_rows() {
+  local f out=""
+  while IFS= read -r f; do [ -n "$f" ] || continue
+    out+="$(printf 'vm:%s\t%s\tvm\t%s\tUp (port %s)' \
+      "$(basename "$f" .json | cut -c1-8)" "$(siloai_reg_get "$f" agent)" \
+      "$(siloai_reg_get "$f" project)" "$(siloai_reg_get "$f" ssh_port)")"$'\n'
+  done < <(siloai_reg_live_files)
+  printf '%s' "$out"
+}
+session_ls() {
+  # shellcheck source=lib/vm-registry.sh
+  . "$HERE/lib/vm-registry.sh"
+  local rt fmt out vm; _siloai_runtime_var rt || return $?
+  fmt='{{.Names}}\t{{index .Labels "siloai.agent"}}\t{{index .Labels "siloai.runtime"}}\t{{index .Labels "siloai.project"}}\t{{.Status}}'
+  out="$(siloai_managed_containers "$fmt")"
+  vm="$(_vm_rows)"
+  if [ -z "$out" ] && [ -z "$vm" ]; then echo "no live siloai sessions"; return 0; fi
+  { printf 'SESSION\tAGENT\tRT\tPROJECT\tSTATUS\n'
+    [ -n "$out" ] && printf '%s\n' "$out"
+    [ -n "$vm" ]  && printf '%s'   "$vm"
+  } | column -t -s "$(printf '\t')" 2>/dev/null || { printf '%s\n' "$out"; printf '%s' "$vm"; }
+}
+session_attach() {
+  # shellcheck source=lib/vm-registry.sh
+  . "$HERE/lib/vm-registry.sh"
+  local rt name id; _siloai_runtime_var rt || return $?; name="${1:-}"
+  if [ -z "$name" ]; then
+    local names; mapfile -t names < <(siloai_managed_containers)
+    case "${#names[@]}" in
+      0) echo "no live siloai sessions" >&2; return 1 ;;
+      1) name="${names[0]}" ;;
+      *) echo "multiple sessions — pass a name:" >&2; session_ls >&2; return 2 ;;
+    esac
+  fi
+  id="$(siloai_managed_container_id "$name")" || { echo "silo: no such session '$name'" >&2; return 1; }
+  exec "$rt" exec -it "$id" tmux attach -t main
+}
+session_stop() {
+  # shellcheck source=lib/vm-registry.sh
+  . "$HERE/lib/vm-registry.sh"
+  local rt n got=0 failed=0 f key id; _siloai_runtime_var rt || return $?
+  if [ "${1:-}" = --all ]; then
+    # WHY: stop the full IDs listed in one snapshot, never names looked up again: a name freed by a session that
+    # ended meanwhile can be taken by an unmanaged container before its stop.
+    local -a all=()
+    mapfile -t all < <(siloai_managed_containers '{{.ID}}\t{{.Names}}')
+    for n in ${all[@]+"${all[@]}"}; do
+      id="${n%%$'\t'*}"; [ -n "$id" ] || continue
+      got=1
+      if "$rt" stop "$id" >/dev/null 2>&1; then echo "stopped ${n#*$'\t'}"
+      else echo "silo: could not stop session '${n#*$'\t'}'" >&2; failed=1; fi
+    done
+    # WHY: every session is attempted; a VM whose QEMU survives keeps its entry and makes the whole stop fail.
+    while IFS= read -r f; do [ -n "$f" ] || continue; got=1; siloai_vm_stop_file "$f" || failed=1; done < <(siloai_reg_live_files)
+    [ "$got" = 1 ] || echo "no live siloai sessions"
+    return "$failed"
+  fi
+  [ -n "${1:-}" ] || { echo "usage: silo stop <session>|--all" >&2; return 2; }
+  case "$1" in
+    vm:*) key="${1#vm:}"
+          while IFS= read -r f; do [ -n "$f" ] || continue
+            [ "$(basename "$f" .json | cut -c1-8)" = "$key" ] && { siloai_vm_stop_file "$f"; return; }
+          done < <(siloai_reg_live_files)
+          echo "silo: no such VM session '$1'" >&2; return 1 ;;
+    *)    id="$(siloai_managed_container_id "$1")" || { echo "silo: no such session '$1'" >&2; return 1; }
+          "$rt" stop "$id" >/dev/null 2>&1 && echo "stopped $1" || { echo "silo: could not stop session '$1'" >&2; return 1; } ;;
+  esac
+}
+
+# WARN: `git -C` reports any ENCLOSING repository (a pack unpacked inside someone's Git tree), so the Git
+# revision is used only when that repository tracks this very `silo` file, at whatever depth it is nested.
+silo_version() {
+  local info v=""
+  for info in "$HERE/../../PACK-INFO.json" "$HERE/../PACK-INFO.json"; do
+    [ -f "$info" ] || continue
+    # WARN: -s plus the length check keeps json.load's rule of exactly one document; plain jq would print
+    # the version of each of several documents, or of a valid one before trailing garbage.
+    v="$(jq -rs 'if length == 1 then .[0].version | if type == "string" then . else "" end
+                 else error("not one JSON document") end' "$info" 2>/dev/null)" || v=""
+    [ -z "$v" ] || { echo "siloai $v"; return 0; }
+  done
+  if command -v git >/dev/null 2>&1 && git -C "$HERE" ls-files --error-unmatch -- silo >/dev/null 2>&1; then
+    v="$(git -C "$HERE" describe --tags --always --dirty 2>/dev/null || git -C "$HERE" rev-parse --short HEAD 2>/dev/null)" || v=""
+    [ -z "$v" ] || { echo "siloai $v"; return 0; }
+  fi
+  echo "siloai unknown"
+}
+
+# WHY (ticket-217): each login runs through `silo shell`, with SILOAI_HOME_AGENT set so a per-agent project
+# home receives the login in that agent's home, not in agent-shell.
+_auth_login_usage() {
+  cat <<'EOT'
+usage: silo auth login <agent>... [--force] [@<variant>]
+  agents: codex (cx)  agy (a)  gh  pi  vibe (v)  claude (c)
+  codex -> codex login --device-auth   agy -> agy login   gh -> gh auth login
+  pi -> pi (then /login, or /login tinfoil)   vibe -> vibe   claude -> claude auth login
+  vibe and claude skip the login when MISTRAL_API_KEY / CLAUDE_CODE_OAUTH_TOKEN is already granted by the
+  host config (data_env, data_env_file or data_keyring) unless --force is given.
+EOT
+}
+# WHY: the grant is read from the launcher's own plan (variant data_env allowlist, data_env_file and
+# data_keyring merged, one name per list entry); legacy never counts, and no value is read or printed.
+_auth_login_granted() {
+  (
+    # shellcheck source=lib/data-policy.sh
+    . "$HERE/lib/data-policy.sh"
+    [ -z "${3:-}" ] || export "SILOAI_VARIANT=$3"
+    unset LAUNCH_VARIANT
+    _siloai_runtime_var rt >/dev/null 2>&1 || exit 1
+    siloai_data_profile "$1" 2>/dev/null || exit 1
+    [ "$DATA_PROFILE" != legacy ] || exit 1
+    siloai_data_policy "$1" "$rt" "" "" >/dev/null 2>&1 || exit 1
+    case " ${DATA_ENV_NAMES:-} " in *" $2 "*) exit 0 ;; esac
+    exit 1
+  )
+}
+auth_login() {
+  local a canon cmd note grant home_agent force=0 variant="" rc
+  local -a agents=() vflag=()
+  if _silo_help_requested "$@"; then _auth_login_usage; return 0; fi
+  for a in "$@"; do
+    case "$a" in
+      --force) force=1 ;;
+      @?*)     variant="${a#@}" ;;
+      -*)      echo "silo: auth login: unknown option '$a'" >&2; _auth_login_usage >&2; return 2 ;;
+      *)       agents+=("$a") ;;
+    esac
+  done
+  [ "${#agents[@]}" -ge 1 ] || { _auth_login_usage >&2; return 2; }
+  [ -z "$variant" ] || vflag=("@$variant")
+  for a in "${agents[@]}"; do
+    _siloai_agent_canon_var canon "$a"
+    [ "$canon" != antigravity ] || canon=agy
+    case "$canon" in
+      codex|agy|gh|pi|vibe|claude) ;;
+      *) echo "silo: auth login: unknown agent '$a' (supported: codex agy gh pi vibe claude)" >&2; return 2 ;;
+    esac
+  done
+  for a in "${agents[@]}"; do
+    _siloai_agent_canon_var canon "$a"; note=""; grant=""
+    home_agent="$canon"; [ "$canon" != gh ] || home_agent="${SILOAI_HOME_AGENT:-}"
+    [ "$canon" != antigravity ] || canon=agy
+    case "$canon" in
+      codex)  cmd='codex login --device-auth' ;;
+      agy)    cmd='agy login' ;;
+      gh)     cmd='gh auth login' ;;
+      pi)     cmd='pi'; note='silo: pi: run /login (or /login tinfoil) inside pi' ;;
+      vibe)   cmd='vibe'; grant=MISTRAL_API_KEY ;;
+      claude) cmd='claude auth login'; grant=CLAUDE_CODE_OAUTH_TOKEN ;;
+    esac
+    if [ -n "$grant" ] && [ "$force" = 0 ] && _auth_login_granted "$canon" "$grant" "$variant"; then
+      echo "silo: $canon: $grant is already provided by host config; skipping login (--force to log in anyway)"
+      continue
+    fi
+    [ -z "$note" ] || echo "$note"
+    rc=0
+    SILOAI_HOME_AGENT="$home_agent" "$HERE/silo" ${vflag[@]+"${vflag[@]}"} shell -- -c "$cmd" || rc=$?
+    [ "$rc" = 0 ] || return "$rc"
+  done
+}
+
+case "${1:-}" in
+  -V|--version)        silo_version; exit 0 ;;
+  diagnostics) shift; diagnostics_command "$@"; exit ;;
+  scan) shift; siloai_core diagnostics scan "$@"; exit $? ;;
+  -h|--help|"")        usage; exit 0 ;;
+  config)              f="$(siloai_config_file)"
+                       printf 'config: %s%s\n' "$f" "$([ -e "$f" ] || echo ' (absent — built-in defaults)')"
+                       exit 0 ;;
+  data)                shift; data_command "$@"; exit $? ;;
+  auth)                shift
+                       if [ "${1:-}" = login ]; then shift; auth_login "$@"; exit $?; fi
+                       auth_rt=""
+                       if [ "${1:-}" = refresh ] && _siloai_runtime_var auth_rt 2>/dev/null; then export SILOAI_RUNTIME="$auth_rt"; fi
+                       SILOAI_CORE_EXEC=1 siloai_core auth_clone "$@"; exit $? ;;
+  init)                shift
+                       _run_init "$@"
+                       exit $? ;;
+  home)                shift
+                       if _silo_help_requested "$@"; then siloai_core home_snapshot "$@"; exit $?; fi
+                       [ "${1:-}" = sync ] || { echo 'usage: silo home sync [--dry-run] [-v]' >&2; exit 2; }
+                       shift; siloai_core home_snapshot sync --start "$PWD" "$@"; exit $? ;;
+  build)               shift
+                       if _silo_help_requested "$@"; then siloai_core project_image "$@"; exit $?; fi
+                       # WHY: silo-core defaults to podman; the configured container_runtime must reach them.
+                       _siloai_runtime_var rt || exit $?; export SILOAI_RUNTIME="$rt"
+                       # WHY (ticket-166): the same remote gate as silo browser; silo-core reads
+                       # SILOAI_PODMAN_REMOTE to drop the local-only --default-mounts-file. --context-only runs no podman.
+                       context_only=""; for a in "$@"; do [ "$a" != --context-only ] || context_only=1; done
+                       _siloai_basename_var _rt_base "$rt"
+                       if [ "$_rt_base" = podman ] && [ -z "$context_only" ]; then
+                         if siloai_podman_remote "$rt"; then export SILOAI_PODMAN_REMOTE=1; else export SILOAI_PODMAN_REMOTE=0; fi
+                         siloai_podman_remote_policy_check "$rt" || exit 2
+                       fi
+                       SILOAI_CORE_EXEC=1 siloai_core project_image --start "$PWD" "$@" ;;
+  images)              shift
+                       if _silo_help_requested "$@"; then siloai_core images "$@"; exit $?; fi
+                       # WHY: listing degrades to built status 'unknown' without a runtime, so a missing one is not an error here.
+                       _siloai_runtime_var rt 2>/dev/null || _siloai_config_get_var rt defaults container_runtime
+                       [ -n "$rt" ] || rt="${SILOAI_RUNTIME:-}"
+                       if [ -n "$rt" ]; then export SILOAI_RUNTIME="$rt"; fi
+                       siloai_core images "$@"; exit $? ;;
+  browser)             shift
+                       if _silo_help_requested "$@"; then siloai_core browser "$@"; exit $?; fi
+                       case "${1:-}" in init|build|up|down|status) ;;
+                         *) echo 'usage: silo browser init|build [--no-cache]|up|down [--volume]|status' >&2; exit 2 ;; esac
+                       _siloai_runtime_var rt || exit $?; export SILOAI_RUNTIME="$rt"
+                       # WHY: silo-core reads SILOAI_PODMAN_REMOTE to drop the local-only podman flag.
+                       _siloai_basename_var _rt_base "$rt"
+                       if [ "$_rt_base" = podman ]; then
+                         if siloai_podman_remote "$rt"; then export SILOAI_PODMAN_REMOTE=1; else export SILOAI_PODMAN_REMOTE=0; fi
+                         siloai_podman_remote_policy_check "$rt" || exit 2
+                       fi
+                       op="$1"; shift; SILOAI_CORE_EXEC=1 siloai_core browser "$op" --start "$PWD" "$@" ;;
+  nix)                 echo 'silo: `silo nix` was removed with in-container Nix (adr-012); put project tools in .silo/Containerfile, a stacks.d stack or mise.toml' >&2
+                       exit 2 ;;
+  snapshot)            shift
+                       if _silo_help_requested "$@"; then siloai_core project_snapshot "$@"; exit $?; fi
+                       case "${1:-}" in list|review|diff|drop) ;;
+                         *) echo 'usage: silo snapshot list | review <run-id> | diff <run-id> | drop <run-id>' >&2; exit 2 ;; esac
+                       op="$1"; shift; siloai_core project_snapshot "$op" "$@" --start "$PWD"; exit $? ;;
+  ls)                  shift; session_ls "$@"; exit $? ;;
+  attach)              shift; session_attach "$@"; exit $? ;;
+  stop)                shift; session_stop "$@"; exit $? ;;
+  new)                 shift; export SILOAI_SESSION_NEW=1 ;;   # force a fresh session; fall through
+esac
+
+# split agent-args after `--`
+sel=(); rest=(); dd=0
+for a in "$@"; do
+  if [ "$dd" = 0 ] && [ "$a" = "--" ]; then dd=1; continue; fi
+  if [ "$dd" = 1 ]; then rest+=("$a"); else sel+=("$a"); fi
+done
+[ "${#sel[@]}" -ge 1 ] || { echo "silo: need an agent (try: silo --help)" >&2; exit 2; }
+
+# last selector = agent; the rest are environment tokens
+last=$(( ${#sel[@]} - 1 ))
+agent_tok="${sel[$last]}"; unset "sel[$last]"
+
+siloai_launch_cache_init
+
+runtime=container; iso=0; distro=""; print=0; runtime_set=0; tier_set=0; distro_set=0; variant=""
+for t in ${sel[@]+"${sel[@]}"}; do
+  case "$t" in
+    c|container) runtime=container; runtime_set=1 ;;
+    vm)          runtime=vm; runtime_set=1 ;;
+    x|iso)       iso=1; tier_set=1 ;;
+    p|print)     print=1 ;;
+    deb|debian)  distro=debian; distro_set=1 ;;
+    fed|fedora)  distro=fedora; distro_set=1 ;;
+    tw|tumbleweed) distro=tumbleweed; distro_set=1 ;;
+    @?*)         variant="${t#@}" ;;
+    *) # WHY: only a token that is not an environment token can be a misplaced agent, so valid `silo c ls` stays untouched.
+       case " config data auth init home build images browser snapshot ls attach stop new diagnostics scan nix " in
+         *" $agent_tok "*)
+           _siloai_agent_canon_var _prev "$t"
+           if agent_known "$_prev" || [ "$_prev" = shell ]; then
+             echo "silo: '$agent_tok' is a silo subcommand, not an agent, so '$t' cannot precede it; run: silo $agent_tok ... (or silo $t -- $agent_tok to pass it to the agent)" >&2
+             exit 2
+           fi ;;
+       esac
+       echo "silo: unknown environment token '$t' (use: c/container, vm, x/iso, p/print, deb/fed/tw, @<variant>)" >&2; exit 2 ;;
+  esac
+done
+
+# resolve agent (canonical if known; else pass through — run.sh handles shell/regen/arbitrary)
+_siloai_agent_canon_var agent "$agent_tok"
+
+# config defaults for env tokens not given on the CLI (t32). Precedence: CLI > config.
+if [ "$runtime_set" = 0 ]; then
+  _siloai_setting_var runtime "$agent" runtime container
+  case "$runtime" in container|vm) ;; *) echo "silo: config runtime '$runtime' invalid (use container|vm)" >&2; exit 2 ;; esac
+fi
+if [ "$tier_set" = 0 ]; then
+  _siloai_setting_var _tier "$agent" tier normal
+  [ "$_tier" != isolated ] || iso=1
+fi
+if [ "$distro_set" = 0 ]; then
+  distro="${SILOAI_DISTRO:-}"
+  [ -n "$distro" ] || _siloai_setting_var distro "$agent" distro ""
+fi
+if [ -n "$distro" ]; then
+  export SILOAI_DISTRO="$distro"
+  _siloai_distro_var distro || exit $?
+  export SILOAI_DISTRO="$distro"
+fi
+
+# WHY: the VM runner needs QEMU with KVM on a Linux host; there is no macOS path (docs/macos.md).
+if [ "$runtime" = vm ]; then
+  _siloai_uname_s_var _os
+  if [ "$_os" = Darwin ]; then
+    echo "silo: the VM runner (silo vm) is not supported on macOS; use the container runtime (silo c …)" >&2; exit 2
+  fi
+fi
+case "$runtime" in
+  container) target="$HERE/run.sh" ;;
+  vm)        target="$HERE/silo-vm.sh" ;;
+esac
+# WHY: the tier, print mode and variant travel as runner options, not exported variables; SILOAI_DISTRO is
+# exported above because siloai_distro (image and session key) reads it in the runner too.
+opts=()
+[ "$iso" = 1 ]    && opts+=( --isolated )
+[ "$print" = 1 ]  && opts+=( --print )
+[ -n "$variant" ] && opts+=( --variant "$variant" )
+[ "${#opts[@]}" -eq 0 ] || opts+=( -- )
+pre=()
+[ -n "$distro" ] && pre=( env SILOAI_DISTRO="$distro" )
+
+_in_tree=0
+# WHY: an isolated launch never mounts the workspace, so a project tree or .nosilo here would change nothing.
+if [ "$iso" = 0 ] && [ -z "$variant" ] && [ -z "${SILOAI_VARIANT:-}" ]; then
+  _tree_rc=0
+  _siloai_find_tree_var _ft "$PWD" || _tree_rc=$?
+  case "$_tree_rc" in
+    0) _in_tree=1 ;;
+    1) _maybe_prompt_init_or_nosilo ;;
+    *) exit "$_tree_rc" ;;
+  esac
+fi
+if [ "$runtime" = container ] && [ -z "${SILOAI_IMAGE:-}" ] && [ -z "$variant" ] && [ -z "${SILOAI_VARIANT:-}" ] \
+   && [ "$_in_tree" = 0 ]; then
+  _siloai_adhoc_image_var SILOAI_IMAGE || exit $?
+  export SILOAI_IMAGE
+fi
+
+if [ -n "${SILOAI_DEBUG:-}" ]; then
+  printf 'silo: runtime=%s iso=%s print=%s agent=%s target=%s\n' "$runtime" "$iso" "$print" "$agent" "${target##*/}" >&2
+fi
+# SILOAI_DRYRUN: print the resolved invocation (no podman/qemu); project launches continue into the runner dry run.
+if [ -n "${SILOAI_DRYRUN:-}" ]; then
+  printf '%s%s %s%s %s\n' "${pre[*]:+${pre[*]} }" "${target##*/}" "${opts[*]:+${opts[*]} }" "$agent" "${rest[*]-}"
+  # WHY: a project launch (or any variant selection) is only meaningful once planned, so the
+  # dry run continues into the runner's own side-effect-free dry run: it prints the effective
+  # policy and fails exactly where the real launch would.
+  project=0
+  if [ -n "$variant" ] || [ -n "${SILOAI_VARIANT:-}" ]; then
+    project=1
+  else
+    # shellcheck source=lib/data-policy.sh
+    . "$HERE/lib/data-policy.sh"
+    # WHY: scoped also continues, so a dry run refuses a workspace (such as $HOME) the real launch refuses.
+    if ! LAUNCH_ISOLATED="$iso" siloai_data_profile "$agent" || [ "$DATA_PROFILE" != legacy ]; then project=1; fi
+  fi
+  [ "$project" = 1 ] || exit 0
+  exec "$target" ${opts[@]+"${opts[@]}"} "$agent" ${rest[@]+"${rest[@]}"}
+fi
+exec "$target" ${opts[@]+"${opts[@]}"} "$agent" ${rest[@]+"${rest[@]}"}

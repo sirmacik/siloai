@@ -1,0 +1,71 @@
+# siloai config. bootstrap.sh and wrappers/install.sh copy this file to ~/.config/siloai/config.toml
+# (or $XDG_CONFIG_HOME/siloai/config.toml) only when none exists; they never overwrite yours.
+# Everything is commented out, so a fresh install runs the public base image on Debian; bootstrap.sh adds
+# container_runtime, the runtime that holds the images it built. Uncomment + edit to override defaults. Precedence:
+#   CLI token/flag  >  [agent.<name>]  >  [defaults]  >  built-in
+# Env vars (SILOAI_IMAGE, SILOAI_VM_MEM, SILOAI_VM_CPUS, …) still win where set.
+# The values shown are the built-in defaults.
+
+[defaults]
+# See docs/configuration.md for scoped data grants and migration. Outside a project tree the default is
+# scoped; "legacy" (host credentials and API keys in every launch) is deprecated and opt-in.
+# data_profile = "scoped"
+# data_harden = false      # opt-in Linux runtime hardening; image rebuild replaces in-box upgrades
+# data_network = "open"    # none or gateway requires data_harden=true
+# data_gateway_socket = "/private/session/service.sock"
+# data_identity = "default"
+# data_env = ""
+# data_gh = false
+# data_require = ""
+# layer   = "base"        # base | org | custom     which image layer silo runs by default.
+#                         #   base = public siloai-<distro>; org = siloai-org-<org>-<distro> (org/build.sh);
+#                         #   custom = siloai-custom-<distro>, an optional private layer that a
+#                         #   public install does not have; leave layer unset (base) unless you built it.
+#                         #   (mirrors $SILOAI_LAYER; env wins)
+# org     = "acme"        # the organisation of layer = "org" (mirrors $SILOAI_ORG); bootstrap.sh --org sets it
+# container_runtime = "docker"   # podman | docker (mirrors $SILOAI_RUNTIME; default: the first installed
+#                         #   of podman, docker). bootstrap.sh writes the runtime it built the images in.
+#                         #   Not `runtime`, which selects container | vm. Apple `container` is not supported.
+# image   = ""            # pin an EXACT image ref (mirrors $SILOAI_IMAGE; overrides layer/distro)
+# distro  = "debian"      # debian | fedora | tumbleweed
+# runtime = "container"   # container | vm          (silo's default when no env token given)
+# tier    = "normal"      # normal | isolated
+# persist = "smart"       # smart=survive-detach (interactive) | never | always
+# mount_creds = "ro"      # ro (default) | rw | none — how .ssh/.config/gh/.gitconfig/.aws/.azure
+#                         #   are mounted; 'none' doesn't mount them at all. .gnupg is never mounted.
+# vm_mem  = 8192           # MiB  (silo-vm guests)
+# vm_cpus = 2
+# Only for the legacy data profile with a symlinked ~/.config/llm (for example GNU Stow): its links are
+# followed only into these roots (TOML list; [] refuses every link). Leave it unless you use such links.
+# See docs/configuration.md "llm files and credential policy".
+# llm_roots = ["~/dotfiles-common", "~/dotfiles-prv"]
+
+# Extra flags added to every `podman run` (container + isolated tiers):
+[podman]
+# args = ""               # e.g. "--memory=4g --cpus=4"
+
+# Extra flags added to the qemu command (vm + vm-isolated tiers):
+[qemu]
+# args = ""               # e.g. "-cpu max"
+
+# --- per-agent overrides ----------------------------------------------------
+# `args` REPLACES the agent's built-in default CLI args (the default is shown so
+# you can edit from it). `podman_args` / `qemu_args` ADD flags for that agent.
+# `distro` / `persist` pin those for the agent.
+# `print_args` REPLACES the agent's non-interactive one-shot invocation used by `silo p`/print mode
+# (the built-in is each agent's own: claude="--dangerously-skip-permissions -p", codex="exec
+# --skip-git-repo-check", antigravity="--dangerously-skip-permissions -p", vibe="-p", pi="-p").
+[agent.claude]
+# args        = "--dangerously-skip-permissions"   # built-in default
+# print_args  = "--dangerously-skip-permissions -p"   # built-in print invocation
+# podman_args = ""
+# qemu_args   = ""
+# distro      = "debian"
+# persist     = "always"
+
+# [agent.codex]
+# args = ""
+# [agent.antigravity]
+# [agent.vibe]
+# [agent.vibe-acp]
+# [agent.pi]
