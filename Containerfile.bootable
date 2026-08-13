@@ -1,0 +1,16 @@
+ARG BASE_IMAGE=siloai-custom:latest
+FROM ${BASE_IMAGE}
+
+USER root
+ARG BOOTABLE_ARCH
+COPY lib/bootable/ /opt/siloai/lib/bootable/
+RUN bash /opt/siloai/lib/bootable/common.sh provision "${BOOTABLE_ARCH:-}"
+# Option B browser (ticket-129, bootable.sh --browser): its own layer, so the layered layout shares the OS layers.
+ARG BOOTABLE_BROWSER=0
+ARG PLAYWRIGHT_VERSION
+ARG PLAYWRIGHT_MCP_VERSION
+COPY templates/browser/entrypoint.sh /opt/siloai/lib/bootable/browser-entrypoint.sh
+RUN if [ "${BOOTABLE_BROWSER}" = 1 ]; then \
+      bash /opt/siloai/lib/bootable/common.sh browser-install "${PLAYWRIGHT_VERSION}" "${PLAYWRIGHT_MCP_VERSION}"; \
+    fi
+USER dev
