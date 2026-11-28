@@ -1,0 +1,32 @@
+# Project image for one silo project tree (adr-009). `silo init` copies this file to .silo/Containerfile;
+# .silo/ is never mounted into containers, so an agent cannot edit its own image definition.
+#
+# BASE_IMAGE is the image the project builds FROM; `silo build` passes SILO_DISTRO (from silo.yaml `distro:`,
+# default debian). `silo init` rewrites the BASE_IMAGE default for the installed layer ([defaults] layer or
+# SILOAI_LAYER, default base): base -> siloai-${SILO_DISTRO}:latest, org -> siloai-org-<org>-${SILO_DISTRO}
+# (org/build.sh), custom -> the PRIVATE custom base below (all the user's agents/tooling). The custom and org
+# bases carry the pinned ACP adapters and the npx shim harness seats launch.
+# Project tools (adr-012): add `RUN mise use -g <tool>@<version>` steps below (MISE_DATA_DIR=/opt/mise; the
+# shims are on PATH, so the tools run offline without activation). For a shared heavy stack, set BASE_IMAGE
+# to siloai-stack-<name>:latest: `silo build` builds it from stacks.d/<name>.Containerfile when needed.
+# WHY (ticket-139): the project builds FROM its base alone; no stage on a local builder image.
+# WARN: Docker BuildKit must build this file too: other images come in only through FROM, never through
+# a variable in COPY --from (ticket-127).
+ARG SILO_DISTRO=debian
+ARG BASE_IMAGE=siloai-custom-${SILO_DISTRO}:latest
+FROM ${BASE_IMAGE}
+
+USER root
+RUN install -d -o dev -g dev /opt/pi-agent /opt/pi-acp-harness
+USER dev
+
+# Host helper scripts copied by `silo build` as regular files (validate-agent-output, setup-private-pi, ...),
+# and silo-install-pi, which installs the pi private baseline now because the project home shadows /home/dev
+# at run time (a no-op without pi-private settings).
+COPY bin/ /usr/local/bin/
+COPY pi/ /opt/silo-pi/
+ARG PI_LOCAL_PACKAGE=Projekty/pi-acp-harness
+RUN silo-install-pi
+
+WORKDIR /home/dev
+CMD ["bash"]

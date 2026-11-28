@@ -1,0 +1,35 @@
+# Browser sidecar for one silo project tree (ticket-095). `silo browser init` copies this directory to
+# .silo/browser/; `silo browser build` tags the result localhost/silo-browser/<name>-<tree digest>:latest.
+# It runs headless Chromium for chrome-devtools-mcp (CDP on 127.0.0.1:9222) and @playwright/mcp over
+# Streamable HTTP (127.0.0.1:8931/mcp). Agents reach both by sharing this container's network namespace.
+#
+# WHY Ubuntu: Playwright's --with-deps targets Ubuntu best; this is the base and Playwright pin of the
+# `playwright` Distrobox, pinned by multi-arch index digest so amd64 and arm64 get the same snapshot.
+ARG UBUNTU_IMAGE=docker.io/library/ubuntu:26.04@sha256:c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944
+FROM ${UBUNTU_IMAGE}
+
+ARG PLAYWRIGHT_VERSION=1.64.0
+ARG PLAYWRIGHT_MCP_VERSION=0.0.85
+ENV DEBIAN_FRONTEND=noninteractive \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl nodejs npm \
+ && rm -rf /var/lib/apt/lists/*
+RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
+# WARN: @playwright/mcp bundles a newer playwright-core than PLAYWRIGHT_VERSION, whose Chromium revision
+# is not installed; the entrypoint passes --executable-path to the Chromium installed above.
+RUN npm install -g --no-fund --no-audit "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+ && npm cache clean --force
+
+COPY --chmod=755 entrypoint.sh /usr/local/bin/silo-browser
+RUN install -d -o ubuntu -g ubuntu -m 0700 /data
+USER ubuntu
+ENV HOME=/data XDG_CACHE_HOME=/data/.cache XDG_CONFIG_HOME=/data/.config
+WORKDIR /data
+LABEL io.siloai.browser="1" \
+      io.siloai.browser.playwright.version="${PLAYWRIGHT_VERSION}" \
+      io.siloai.browser.playwright-mcp.version="${PLAYWRIGHT_MCP_VERSION}"
+ENTRYPOINT ["/usr/local/bin/silo-browser"]

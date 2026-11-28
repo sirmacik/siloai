@@ -1,0 +1,45 @@
+# WARN: core agents come in by image reference only through a global ARG in FROM (FROM ${IMAGE} AS
+# alias), the one form Docker BuildKit also accepts; never put a variable in COPY --from.
+ARG DISTRO=debian
+ARG CLAUDE_IMAGE=siloai-agent-claude:latest
+ARG CODEX_IMAGE=siloai-agent-codex:latest
+ARG AGY_IMAGE=siloai-agent-agy:latest
+FROM ${CLAUDE_IMAGE} AS claude-src
+FROM ${CODEX_IMAGE} AS codex-src
+FROM ${AGY_IMAGE} AS agy-src
+
+FROM siloai-agent-build:latest AS agent-pi
+COPY lib/70-example-agent.sh /build/
+ARG PI_VERSION=latest
+RUN --mount=type=cache,target=/root/.npm bash /build/70-example-agent.sh @earendil-works/pi-coding-agent "$PI_VERSION"
+
+FROM siloai-${DISTRO}-tools:latest AS custom-tools
+ARG DISTRO
+USER root
+WORKDIR /build-custom
+COPY lib/60-example-tools.sh ./
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    --mount=type=cache,target=/var/cache/zypp,sharing=locked \
+    DISTRO="$DISTRO" bash 60-example-tools.sh && rm -rf /build-custom
+WORKDIR /home/dev
+USER dev
+CMD ["bash"]
+
+FROM custom-tools AS custom
+COPY --from=claude-src --chown=dev:dev /opt/npm-global/ /opt/npm-global/
+COPY --from=codex-src --chown=dev:dev /opt/npm-global/ /opt/npm-global/
+COPY --from=agy-src /out/agy /usr/local/bin/agy
+COPY --from=agent-pi --chown=dev:dev /opt/npm-global/ /opt/npm-global/
+ARG DISTRO
+ARG CLAUDE_VERSION=latest
+ARG CODEX_VERSION=latest
+ARG AGY_VERSION=latest
+ARG PI_VERSION=latest
+# WHY: silo build reads io.siloai.distro to refuse a project FROM line on another distro than silo.yaml selects.
+LABEL io.siloai.distro="${DISTRO}" \
+      io.siloai.agent.claude.version="${CLAUDE_VERSION}" \
+      io.siloai.agent.codex.version="${CODEX_VERSION}" \
+      io.siloai.agent.agy.version="${AGY_VERSION}" \
+      io.siloai.agent.pi.version="${PI_VERSION}"

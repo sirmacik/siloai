@@ -1,0 +1,58 @@
+# Organisation layer: siloai-org-<org>-<distro>:latest FROM the public base siloai-<distro>:latest.
+# Built by org/build.sh, never by hand: the context holds only
+#   org/ca/*.crt       PEM root certificates to trust (for example a TLS-inspecting proxy), optional
+#   org/packages.txt   validated distro package names, one per line (written by org/build.sh), optional
+#   org/install.sh     the install step (copied from src/siloai/org/install.sh)
+# Credentials, agent configuration and private dotfiles never go in here (docs/building-images.md).
+# WARN: BuildKit must build this file too: other images come in only through a global ARG in FROM.
+ARG BASE_IMAGE=siloai-debian:latest
+ARG AGENT_BUILD_IMAGE=siloai-agent-build:latest
+
+# ACP adapters that harness agent seats launch; pinned, labelled. WHY (ticket-139): built in the layer a project
+# builds FROM, so an organisation project needs no local siloai-agent-build:latest. The builder's
+# NPM_CONFIG_MIN_RELEASE_AGE (ticket-137) applies. WARN: keep the versions and the npx shim below identical to
+# the custom layer's (test/48-org-layer.sh compares them).
+FROM ${AGENT_BUILD_IMAGE} AS acp-adapters
+ARG CLAUDE_AGENT_ACP_VERSION=0.107.3
+ARG CODEX_ACP_VERSION=2.6.0
+ARG PI_ACP_VERSION=0.0.34
+RUN --mount=type=cache,target=/root/.npm npm install -g --no-fund --no-audit \
+      "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
+      "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}" \
+      "pi-acp@${PI_ACP_VERSION}" \
+ && rm -f /opt/npm-global/lib/node_modules/.package-lock.json
+
+FROM ${BASE_IMAGE}
+ARG ORG=example
+ARG DISTRO=debian
+USER root
+COPY org/ /tmp/org/
+# WHY: the install logic lives in org/install.sh so its failure handling is tested offline; any failing
+# step fails this RUN, so the build stops before the labels below exist and nothing is promoted.
+# WARN: `&&`, not `;`: the RUN's status must be install.sh's when it fails.
+RUN sh /tmp/org/install.sh "$ORG" "$DISTRO" /tmp/org && rm -r /tmp/org
+ENV NODE_EXTRA_CA_CERTS=/etc/siloai-org-ca.pem
+# WARN: /opt/npm-global is owned by dev in the base; --chown avoids a chown -R copy of the whole tree.
+COPY --from=acp-adapters --chown=dev:dev /opt/npm-global/ /opt/npm-global/
+# WHY: the harness's built-in claude and codex seats run `npx -y <adapter>@latest`; this shim (ahead of
+# /usr/bin/npx on PATH) hands exactly those launches to the baked adapters, and the agy seat of older
+# harness commits to agy's native ACP server. Any other npx call goes to /usr/bin/npx unchanged.
+COPY --chmod=755 <<'EOF' /usr/local/bin/npx
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = "-y" ]; then
+  case "$2" in
+    @agentclientprotocol/claude-agent-acp@latest) exec /opt/npm-global/bin/claude-agent-acp ;;
+    @agentclientprotocol/codex-acp@latest) exec /opt/npm-global/bin/codex-acp ;;
+    antigravity-acp@1.2.0) exec agy acp ;;
+  esac
+fi
+exec /usr/bin/npx "$@"
+EOF
+ARG CLAUDE_AGENT_ACP_VERSION=0.107.3
+ARG CODEX_ACP_VERSION=2.6.0
+ARG PI_ACP_VERSION=0.0.34
+LABEL io.siloai.org="${ORG}" io.siloai.distro="${DISTRO}" \
+      io.siloai.claude-agent-acp.version="${CLAUDE_AGENT_ACP_VERSION}" \
+      io.siloai.codex-acp.version="${CODEX_ACP_VERSION}" \
+      io.siloai.pi-acp.version="${PI_ACP_VERSION}"
+USER dev
