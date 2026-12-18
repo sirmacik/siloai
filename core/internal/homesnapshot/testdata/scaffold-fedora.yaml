@@ -1,0 +1,54 @@
+# silo.yaml v1 — project home settings (adr-009). Refresh the home with: silo home sync
+# Work profile for the organisation layer siloai-org-acme-<distro> (docs/macos.md).
+version: 1
+# name: myproject          # image tag silo-<name>:latest (default: this directory's name); built by: silo build
+distro: fedora           # the distro of siloai-org-acme-fedora (bootstrap.sh --distro)
+snapshot:
+  # Every selected file must resolve (after following Stow links) inside one of these.
+  roots:
+    - ~/dotfiles-common
+    - ~/dotfiles-acme
+    # Rulesync-generated global instructions and skills are real files, not Stow links.
+    - ~/.claude/CLAUDE.md
+    - ~/.claude/rules
+    - ~/.claude/skills
+    - ~/.codex/AGENTS.md
+    - ~/.agents/skills
+  # Host paths relative to ~; directories are copied recursively as regular files.
+  paths:
+    - ~/.config/kak/
+    # Rulesync output: agent instructions and skills only
+    - ~/.claude/CLAUDE.md
+    - ~/.claude/rules/
+    - ~/.claude/skills/
+    - ~/.codex/AGENTS.md
+    - ~/.agents/skills/
+    # llm: config and templates only; copy keys.json by hand (see docs/configuration.md)
+    - ~/.config/llm/default_model.txt
+    - ~/.config/llm/default_embedding_model.txt
+    - ~/.config/llm/aliases.json
+    - ~/.config/llm/model_options.json
+    - ~/.config/llm/extra-openai-models.yaml
+    - ~/.config/llm/mistral_models.json
+    - ~/.config/llm/logs-off
+    - ~/.config/llm/templates/*.yaml
+  exclude:
+    # Claude app skill-sync bucket, not Rulesync output
+    - ~/.agents/skills/synced
+  # Writes .gitconfig with [user] name/email only.
+  git_identity: true
+  # Writes .vibe/config.toml with the host's mistral-vibe providers, models and active model only (default true).
+  vibe: true
+variants:
+  # Role presets: uncomment one and launch it with `silo @<name> <agent>`. data_gh: false and data_env: [...]
+  # only narrow the host config.toml grants (data_env lists the names to keep; [] keeps none).
+  # research:                # no host credentials: no gh, no data_env variable reaches the agent
+  #   data_gh: false
+  #   data_env: []
+  # build:                   # the host's data_env and data_gh grants, unchanged
+  #   data_env: [ANTHROPIC_API_KEY, OPENAI_API_KEY]   # optional: keep only these of the granted names
+  # offline:                 # no network and no host credentials (harden: needs rootless podman or docker)
+  #   harden: true
+  #   network: none
+  #   data_gh: false
+  #   data_env: []
