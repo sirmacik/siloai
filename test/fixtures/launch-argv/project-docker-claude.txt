@@ -1,0 +1,6 @@
+siloai: project: would create @ROOT@/proj/.silo-home
+siloai: project: would set cli_auth_credentials_store = "file" in @ROOT@/proj/.silo-home/.codex/config.toml
+siloai: project: tree=@ROOT@/proj home=@ROOT@/proj/.silo-home workspace=@ROOT@/proj/w image=siloai-debian:latest
+siloai: project: variant=default home_mode=shared harden=false network=open snapshot=true inherit=true browser=off
+siloai: project: grants env=none gh=false withheld=none
+docker run --rm -i --user=@UID@:@GID@ -e HOME=/home/dev --network=bridge -e PATH=/home/dev/.local/bin:/opt/npm-global/bin:/opt/siloai/bin:/opt/mise/shims:/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin -e XDG_CONFIG_HOME=/home/dev/.config -e XDG_DATA_HOME=/home/dev/.local/share -e XDG_STATE_HOME=/home/dev/.local/state -e XDG_CACHE_HOME=/home/dev/.cache -e LLM_USER_PATH=/home/dev/.config/llm -v @ROOT@/proj/.silo-home:/home/dev -v @ROOT@/proj/w:@ROOT@/proj/w -w @ROOT@/proj/w siloai-debian:latest claude --dangerously-skip-permissions

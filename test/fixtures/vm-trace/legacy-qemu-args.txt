@@ -1,0 +1,18 @@
+rc=0
+--- stderr
+[silo-vm] preparing ext4 overlay (configs + key)…
+[silo-vm] booting siloai-debian VM (ssh port @PORT@, agent claude)…
+[silo-vm] waiting for sshd…
+[silo-vm] exec done (rc=0) — VM powered off
+--- qemu-img
+qemu-img create -q -f qcow2 -b @ROOT@/dist/siloai-debian-bootable-amd64.qcow2 -F qcow2 @TMP@/overlay.qcow2
+--- virt-customize
+virt-customize --no-network -a @TMP@/overlay.qcow2 --copy-in @TMP@/cfg/.claude:/home/dev/ --mkdir /opt/siloai/bin --copy-in @REPO@/rootfs/opt/siloai/bin/silo-vm-run:/opt/siloai/bin --run-command chown\ root:root\ /opt/siloai/bin/silo-vm-run\;\ chmod\ 755\ /opt/siloai/bin/silo-vm-run --ssh-inject dev:file:@ROOT@/home/.ssh/id_ed25519.pub --run-command chown\ -R\ dev:dev\ /home/dev
+--- virtiofsd
+virtiofsd --socket-path=@TMP@/vfs.sock --shared-dir @ROOT@/work --sandbox none
+--- qemu-system-x86_64
+qemu-system-x86_64 -accel tcg -cpu host -m 1024 -smp 3 -object memory-backend-memfd\,id=mem\,size=1024M\,share=on -numa node\,memdev=mem -drive file=@TMP@/overlay.qcow2\,format=qcow2\,if=virtio -netdev user\,id=n0\,hostfwd=tcp:127.0.0.1:@PORT@-:22 -device virtio-net-pci\,netdev=n0 -chardev socket\,id=vfs0\,path=@TMP@/vfs.sock -device vhost-user-fs-pci\,queue-size=1024\,chardev=vfs0\,tag=workdir -nographic -serial file:@TMP@/console.log
+--- ssh
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 true
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 exec\ /opt/siloai/bin/silo-vm-run\ --share\ virtiofs\ --workdir\ @ROOT@/work\ --command\ --\ true\ 
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 sudo\ poweroff

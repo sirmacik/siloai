@@ -1,0 +1,26 @@
+rc=0
+--- stderr
+[silo-vm] preparing layered seed disk (configs + key)…
+[silo-vm] booting siloai-debian VM (ssh port @PORT@, agent claude)…
+[silo-vm] waiting for the guest to consume the seed disk…
+[silo-vm] waiting for sshd…
+[silo-vm] exec done (rc=0) — VM powered off
+--- qemu-img
+qemu-img create -q -f qcow2 -b @ROOT@/ldist/siloai-debian-bootable-amd64.layered/upper.qcow2 -F qcow2 @TMP@/overlay.qcow2
+--- virtiofsd
+virtiofsd --socket-path=@TMP@/vfs.sock --shared-dir @ROOT@/work --sandbox none
+--- qemu-system-x86_64
+qemu-system-x86_64 -accel tcg -cpu host -m 8192 -smp 2 -kernel @ROOT@/ldist/siloai-debian-bootable-amd64.layered/vmlinuz -initrd @ROOT@/ldist/siloai-debian-bootable-amd64.layered/initrd.img -append root=PARTLABEL=silo-boot\ ro\ console=ttyS0\ silo.layers=1\ silo.seed=1 -object memory-backend-memfd\,id=mem\,size=8192M\,share=on -numa node\,memdev=mem -drive file=@ROOT@/ldist/siloai-debian-bootable-amd64.layered/disk.vmdk\,format=vmdk\,if=none\,id=boot0\,readonly=on -device virtio-blk-pci\,drive=boot0 -drive file=@TMP@/overlay.qcow2\,format=qcow2\,if=none\,id=upper0 -device virtio-blk-pci\,drive=upper0\,serial=siloupper -drive file=@TMP@/seed.img\,format=raw\,if=none\,id=seed0\,readonly=on -device virtio-blk-pci\,drive=seed0\,id=seed0dev\,serial=siloseed -qmp unix:@TMP@/qmp.sock\,server=on\,wait=off -netdev user\,id=n0\,hostfwd=tcp:127.0.0.1:@PORT@-:22 -device virtio-net-pci\,netdev=n0 -chardev socket\,id=vfs0\,path=@TMP@/vfs.sock -device vhost-user-fs-pci\,queue-size=1024\,chardev=vfs0\,tag=workdir -nographic -serial file:@TMP@/console.log
+--- ssh
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 true
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 exec\ /opt/siloai/bin/silo-vm-run\ --share\ virtiofs\ --workdir\ @ROOT@/work\ --env-file\ /home/dev/.silovmenv\ --command\ --\ true\ 
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 sudo\ poweroff
+--- scp
+scp -i @ROOT@/home/.ssh/id_ed25519 -P @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR @TMP@/vmenv dev@127.0.0.1:/home/dev/.silovmenv
+--- scp.env
+export OPENAI_BASE_URL=…
+export OPENAI_BASE_URL=…
+--- qmp
+{"execute": "qmp_capabilities"}
+{"execute": "device_del", "arguments": {"id": "seed0dev"}}
+{"execute": "query-block"}

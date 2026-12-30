@@ -1,0 +1,25 @@
+rc=0
+--- stderr
+[silo-vm] preparing layered seed disk (configs + key)…
+[silo-vm] booting siloai-debian VM (ssh port @PORT@, agent claude)…
+[silo-vm] waiting for the guest to consume the seed disk…
+[silo-vm] waiting for sshd…
+[silo-vm] exec done (rc=0) — VM powered off
+--- qemu-img
+qemu-img create -q -f qcow2 -b @ROOT@/ldist/siloai-debian-bootable-amd64.layered/upper.qcow2 -F qcow2 @ROOT@/state/siloai/scopes/control/vm-@RAND@/overlay.qcow2
+--- virtiofsd
+virtiofsd --socket-path=@ROOT@/state/siloai/scopes/control/vm-@RAND@/vfs.sock --shared-dir @ROOT@/work --sandbox namespace
+--- qemu-system-x86_64
+qemu-system-x86_64 -accel tcg -cpu host -m 8192 -smp 2 -kernel @ROOT@/ldist/siloai-debian-bootable-amd64.layered/vmlinuz -initrd @ROOT@/ldist/siloai-debian-bootable-amd64.layered/initrd.img -append root=PARTLABEL=silo-boot\ ro\ console=ttyS0\ silo.layers=1\ silo.seed=1 -object memory-backend-memfd\,id=mem\,size=8192M\,share=on -numa node\,memdev=mem -no-user-config -nodefaults -sandbox on\,obsolete=deny\,elevateprivileges=deny\,spawn=deny\,resourcecontrol=deny -drive file=@ROOT@/ldist/siloai-debian-bootable-amd64.layered/disk.vmdk\,format=vmdk\,if=none\,id=boot0\,readonly=on -device virtio-blk-pci\,drive=boot0 -drive file=@ROOT@/state/siloai/scopes/control/vm-@RAND@/overlay.qcow2\,format=qcow2\,if=none\,id=upper0 -device virtio-blk-pci\,drive=upper0\,serial=siloupper -drive file=@ROOT@/state/siloai/scopes/control/vm-@RAND@/seed.img\,format=raw\,if=none\,id=seed0\,readonly=on -device virtio-blk-pci\,drive=seed0\,id=seed0dev\,serial=siloseed -qmp unix:@ROOT@/state/siloai/scopes/control/vm-@RAND@/qmp.sock\,server=on\,wait=off -netdev user\,id=n0\,hostfwd=tcp:127.0.0.1:@PORT@-:22 -device virtio-net-pci\,netdev=n0 -chardev socket\,id=vfs0\,path=@ROOT@/state/siloai/scopes/control/vm-@RAND@/vfs.sock -device vhost-user-fs-pci\,queue-size=1024\,chardev=vfs0\,tag=workdir -nographic -serial file:@ROOT@/state/siloai/scopes/control/vm-@RAND@/console.log
+--- ssh
+ssh -i @ROOT@/state/siloai/scopes/control/vm-@RAND@/key -p @PORT@ -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@ROOT@/state/siloai/scopes/control/vm-@RAND@/known_hosts -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o ForwardAgent=no -o ForwardX11=no -o ControlMaster=no -o ControlPath=none -o ControlPersist=no -o ConnectTimeout=3 -o LogLevel=ERROR silo-control@127.0.0.1 true
+ssh -i @ROOT@/state/siloai/scopes/control/vm-@RAND@/key -p @PORT@ -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@ROOT@/state/siloai/scopes/control/vm-@RAND@/known_hosts -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o ForwardAgent=no -o ForwardX11=no -o ControlMaster=no -o ControlPath=none -o ControlPersist=no -o ConnectTimeout=3 -o LogLevel=ERROR silo-control@127.0.0.1 exec\ /opt/siloai/bin/silo-vm-run\ --scoped\ --share\ virtiofs\ --workdir\ @ROOT@/work\ --strict\ --env-file\ /var/lib/siloai-control/.silovmenv\ --env-required\ --harden\ --preserve\ HOME\\\,PATH\\\,TERM\\\,XDG_CONFIG_HOME\\\,XDG_DATA_HOME\\\,XDG_STATE_HOME\\\,XDG_CACHE_HOME\\\,LLM_USER_PATH\\\,OPENAI_BASE_URL\ --command\ --\ true\ 
+ssh -i @ROOT@/state/siloai/scopes/control/vm-@RAND@/key -p @PORT@ -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@ROOT@/state/siloai/scopes/control/vm-@RAND@/known_hosts -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o ForwardAgent=no -o ForwardX11=no -o ControlMaster=no -o ControlPath=none -o ControlPersist=no -o ConnectTimeout=3 -o LogLevel=ERROR silo-control@127.0.0.1 sudo\ poweroff
+--- scp
+scp -i @ROOT@/state/siloai/scopes/control/vm-@RAND@/key -P @PORT@ -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile=@ROOT@/state/siloai/scopes/control/vm-@RAND@/known_hosts -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o ForwardAgent=no -o ForwardX11=no -o ControlMaster=no -o ControlPath=none -o ControlPersist=no -o LogLevel=ERROR @ROOT@/state/siloai/scopes/control/vm-@RAND@/vmenv silo-control@127.0.0.1:/var/lib/siloai-control/.silovmenv
+--- scp.env
+export OPENAI_BASE_URL=…
+--- qmp
+{"execute": "qmp_capabilities"}
+{"execute": "device_del", "arguments": {"id": "seed0dev"}}
+{"execute": "query-block"}

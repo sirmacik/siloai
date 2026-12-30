@@ -1,0 +1,8 @@
+rc=2
+--- stderr
+[silo-vm] preparing ext4 overlay (configs + key)…
+silo-vm: hardened VM refuses 9p fallback; use sandboxed virtiofs
+--- qemu-img
+qemu-img create -q -f qcow2 -b @ROOT@/dist/siloai-debian-bootable-amd64.qcow2 -F qcow2 @ROOT@/state/siloai/scopes/control/vm-@RAND@/overlay.qcow2
+--- virt-customize
+virt-customize --no-network -a @ROOT@/state/siloai/scopes/control/vm-@RAND@/overlay.qcow2 --run-command rm\ -rf\ /home/dev\;\ install\ -d\ -m\ 700\ -o\ dev\ -g\ dev\ /home/dev --copy-in @ROOT@/state/siloai/scopes/control/vm-@RAND@/scoped/dev:/home --run-command useradd\ --system\ --create-home\ --home-dir\ /var/lib/siloai-control\ --shell\ /bin/bash\ silo-control\;\ chmod\ 700\ /var/lib/siloai-control\;\ rm\ -f\ /etc/sudoers.d/dev\;\ usermod\ -G\ \"\"\ dev\;\ passwd\ -l\ dev\;\ printf\ \"silo-control\ ALL=\(ALL\)\ NOPASSWD:ALL\\n\"\ \>\ /etc/sudoers.d/silo-control\;\ chmod\ 440\ /etc/sudoers.d/silo-control --copy-in @ROOT@/state/siloai/scopes/control/vm-@RAND@/ssh_host_ed25519_key:/etc/ssh --run-command chmod\ 600\ /etc/ssh/ssh_host_ed25519_key\;\ printf\ \"HostKey\ /etc/ssh/ssh_host_ed25519_key\\nAllowUsers\ silo-control\\nPermitUserRC\ no\\nPermitUserEnvironment\ no\\nPasswordAuthentication\ no\\nKbdInteractiveAuthentication\ no\\n\"\ \>\ /etc/ssh/sshd_config.d/00-siloai-key.conf --mkdir /opt/siloai/bin --copy-in @REPO@/rootfs/opt/siloai/bin/silo-vm-run:/opt/siloai/bin --run-command chown\ root:root\ /opt/siloai/bin/silo-vm-run\;\ chmod\ 755\ /opt/siloai/bin/silo-vm-run --ssh-inject silo-control:file:@ROOT@/state/siloai/scopes/control/vm-@RAND@/key.pub --run-command chown\ -R\ dev:dev\ /home/dev

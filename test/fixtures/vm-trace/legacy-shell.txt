@@ -1,0 +1,15 @@
+rc=0
+--- stderr
+[silo-vm] preparing ext4 overlay (configs + key)…
+[silo-vm] booting siloai-debian VM (ssh port @PORT@, agent shell)…
+[silo-vm] waiting for sshd…
+[silo-vm] session ended (ssh rc=0) — destroying VM
+--- qemu-img
+qemu-img create -q -f qcow2 -b @ROOT@/dist/siloai-debian-bootable-amd64.qcow2 -F qcow2 @TMP@/overlay.qcow2
+--- virt-customize
+virt-customize --no-network -a @TMP@/overlay.qcow2 --copy-in @TMP@/cfg/.claude:/home/dev/ --mkdir /opt/siloai/bin --copy-in @REPO@/rootfs/opt/siloai/bin/silo-vm-run:/opt/siloai/bin --run-command chown\ root:root\ /opt/siloai/bin/silo-vm-run\;\ chmod\ 755\ /opt/siloai/bin/silo-vm-run --ssh-inject dev:file:@ROOT@/home/.ssh/id_ed25519.pub --run-command chown\ -R\ dev:dev\ /home/dev
+--- qemu-system-x86_64
+qemu-system-x86_64 -accel tcg -cpu host -m 8192 -smp 2 -drive file=@TMP@/overlay.qcow2\,format=qcow2\,if=virtio -netdev user\,id=n0\,hostfwd=tcp:127.0.0.1:@PORT@-:22 -device virtio-net-pci\,netdev=n0 -virtfs local\,path=@ROOT@/work\,mount_tag=workdir\,security_model=mapped-xattr\,id=workdir -nographic -serial file:@TMP@/console.log
+--- ssh
+ssh -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 true
+ssh -t -i @ROOT@/home/.ssh/id_ed25519 -p @PORT@ -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o LogLevel=ERROR dev@127.0.0.1 exec\ /opt/siloai/bin/silo-vm-run\ --share\ 9p\ --workdir\ @ROOT@/work\ --login-shell\ 

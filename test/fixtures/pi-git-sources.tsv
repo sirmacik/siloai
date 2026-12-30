@@ -1,0 +1,217 @@
+# source	identity	dir	ref (pi 1.8.0 parseGitUrl output; "None" = not a git source; an unpinned source has no ref column; regenerate with test/fixtures/pi-git-sources.mjs)
+git:github.com/u/r	git:github.com/u/r	github.com/u/r
+git:github.com/u/r.git	git:github.com/u/r	github.com/u/r
+git:github.com/u/r@feature/x	git:github.com/u/r	github.com/u/r	feature/x
+git:https://github.com/u/r	git:github.com/u/r	github.com/u/r
+git:git@github.com:u/r@v1	git:github.com/u/r	github.com/u/r	v1
+git:git@github.com:u/r.git	git:github.com/u/r	github.com/u/r
+https://github.com/u/r@DEADBEEF	git:github.com/u/r	github.com/u/r	DEADBEEF
+https://github.com/u/r.git@v1.2	git:github.com/u/r	github.com/u/r	v1.2
+ssh://git@github.com/u/r.git	git:github.com/u/r	github.com/u/r
+git://github.com/u/r	git:github.com/u/r	github.com/u/r
+git:git://github.com/u/r	git:github.com/u/r	github.com/u/r
+http://localhost/u/r	git:localhost/u/r	localhost/u/r
+git:GitHub.com/u/r	git:github.com/u/r	github.com/u/r
+git:github.com/u/r#v1	git:github.com/u/r	github.com/u/r	v1
+https://github.com/u/r#v2	git:github.com/u/r	github.com/u/r	v2
+git:gitlab.com/group/sub/repo	git:gitlab.com/group/sub/repo	gitlab.com/group/sub/repo
+git:gitlab.com/group/sub/repo@v3	git:gitlab.com/group/sub/repo	gitlab.com/group/sub/repo	v3
+git:example.org/a/b	git:example.org/a/b	example.org/a/b
+git:example.org/a/b.git@1234567	git:example.org/a/b	example.org/a/b	1234567
+https://example.org:8443/a/b	git:example.org/a/b	example.org/a/b
+git:foo/u/r	None
+https://github.com/u	None
+git:github.com/../r	None
+npm:x	None
+./local	None
+git:github.com/R-Dson/pi-acp-provider@deadbeef	git:github.com/R-Dson/pi-acp-provider	github.com/R-Dson/pi-acp-provider	deadbeef
+git:github.com/sirmacik/pi-acp-harness@main	git:github.com/sirmacik/pi-acp-harness	github.com/sirmacik/pi-acp-harness	main
+git:github.com/u/r@feature%2Fx	git:github.com/u/r	github.com/u/r	feature/x
+https://github.com/u/r@v%31	git:github.com/u/r	github.com/u/r	v1
+git:example.org/a/b@x%2Fy	git:example.org/a/b	example.org/a/b	x%2Fy
+https://example.org/a/b@x%2Fy	git:example.org/a/b	example.org/a/b	x%2Fy
+git:Example.org/A/B	git:Example.org/A/B	Example.org/A/B
+https://Example.org/A/B	git:example.org/A/B	example.org/A/B
+git:git@Example.org:A/B	git:Example.org/A/B	Example.org/A/B
+git:GITHUB.COM/U/R	git:github.com/U/R	github.com/U/R
+git:github.com/U/R.git	git:github.com/U/R	github.com/U/R
+git:bitbucket.org/u/r@v1	git:bitbucket.org/u/r	bitbucket.org/u/r	v1
+git:gitlab.com/u/r#v1	git:gitlab.com/u/r	gitlab.com/u/r	v1
+git:git@GitHub.com:u/r	git:github.com/u/r	github.com/u/r
+git:git@GitHub.com:u/r@v1	git:github.com/u/r	github.com/u/r	v1
+ssh://git@GitHub.com/u/r@v%2F1	git:GitHub.com/u/r	GitHub.com/u/r	v%2F1
+git:github.com/u/r#feature%2Fx	git:github.com/u/r	github.com/u/r	feature/x
+https://example.org/a%20b/c	git:example.org/a%20b/c	example.org/a%20b/c
+git:example.org/a%2F../b	None
+git:example.org/a/b#c	git:example.org/a/b#c	example.org/a/b#c
+https://github.com/u/r#c%20d	git:github.com/u/r	github.com/u/r	c d
+git:github.com/u/r@origin/main	git:github.com/u/r	github.com/u/r	origin/main
+git:Example.org:8080/a/b	git:Example.org:8080/a/b	Example.org:8080/a/b
+https://Example.org:8080/a/b	git:example.org/a/b	example.org/a/b
+git:git.sr.ht/~u/r	git:git.sr.ht/~u/r	git.sr.ht/~u/r
+git:gist.github.com/abc	git:github.com/gist.github.com/abc	github.com/gist.github.com/abc
+git:localhost/a/b	git:localhost/a/b	localhost/a/b
+git:LOCALHOST/a/b	None
+git:foo/bar	git:github.com/foo/bar	github.com/foo/bar
+git:u/r@v1	git:github.com/u/r	github.com/u/r	v1
+git:u/r#v1	git:github.com/u/r	github.com/u/r	v1
+github:u/r	None
+git:github:u/r	git:github.com/u/r	github.com/u/r
+git:gitlab:g/s/r#v1	git:gitlab.com/g/s/r	gitlab.com/g/s/r	v1
+git:bitbucket:u/r	git:bitbucket.org/u/r	bitbucket.org/u/r
+git:gist:abc123	git:gist.github.com/null/abc123	gist.github.com/null/abc123
+https://gist.github.com/abc123	git:gist.github.com/null/abc123	gist.github.com/null/abc123
+https://gist.github.com/u/abc123	git:gist.github.com/u/abc123	gist.github.com/u/abc123
+git:https://gist.github.com/u/abc.git#rev	git:gist.github.com/u/abc	gist.github.com/u/abc	rev
+https://www.github.com/u/r	git:github.com/u/r	github.com/u/r
+https://github.com/u/r/tree/main	git:github.com/u/r	github.com/u/r	main
+https://github.com/u/r/tree/feature/x	git:github.com/u/r	github.com/u/r	feature
+https://github.com/u/r/blob/main	git:github.com/u/r/blob/main	github.com/u/r/blob/main
+https://gitlab.com/g/s/r/-/tree/main	git:gitlab.com/g/s/r/-/tree/main	gitlab.com/g/s/r/-/tree/main
+https://gitlab.com/g/s/r.git#v2	git:gitlab.com/g/s/r	gitlab.com/g/s/r	v2
+https://bitbucket.org/u/r/get/x	git:bitbucket.org/u/r/get/x	bitbucket.org/u/r/get/x
+https://git.sr.ht/~u/r#v1	git:git.sr.ht/~u/r	git.sr.ht/~u/r	v1
+git:git.sr.ht/~u/r@v1	git:git.sr.ht/~u/r	git.sr.ht/~u/r	v1
+git+ssh://git@github.com/u/r	None
+git:git+ssh://git@github.com/u/r#v1	git:github.com/u/r	github.com/u/r	v1
+git:git@github.com:u/r#v1	git:github.com/u/r	github.com/u/r	v1
+git:git@gitlab.com:g/s/r@v1	git:gitlab.com/g/s/r	gitlab.com/g/s/r	v1
+git:git@bitbucket.org:u/r.git	git:bitbucket.org/u/r	bitbucket.org/u/r
+https://user:pw@github.com/u/r@v1	git:github.com/u/r	github.com/u/r	v1
+https://user@example.org:443/a/b@v1	git:example.org/a/b	example.org/a/b	v1
+https://example.org:99999/a/b	None
+http://example.org:80/a/b	git:example.org/a/b	example.org/a/b
+ssh://git@example.org:22/a/b@v1	git:example.org/a/b	example.org/a/b	v1
+ssh://git@Example.org/a/b	git:Example.org/a/b	Example.org/a/b
+git://Example.org/a/b@v1	None
+HTTPS://github.com/u/r	git:github.com/u/r	github.com/u/r
+Https://Example.org/A/B@V1	git:example.org/A/B	example.org/A/B	V1
+git:github.com/u/r@	git:github.com/u/r@	github.com/u/r@
+git:github.com/u/r@@x	git:github.com/u/r	github.com/u/r	@x
+git:github.com/u@x/r	git:github.com/github.com/u	github.com/github.com/u	x/r
+https://github.com/u/r@v1#frag	git:github.com/u/r	github.com/u/r	frag#v1
+git:example.org/a/./b	git:example.org/a/./b	example.org/a/b
+git:example.org/a/../b/c	None
+https://example.org/a/./b/c	git:example.org/a/b/c	example.org/a/b/c
+https://example.org/a/%2e%2e/b/c	git:example.org/b/c	example.org/b/c
+https://example.org/a/b/..	git:example.org/a/	example.org/a
+git:example.org/a/b/	git:example.org/a/b/	example.org/a/b
+git:example.org/a//b	git:example.org/a//b	example.org/a/b
+https://example.org//a/b	git:example.org/a/b	example.org/a/b
+git:example.org/a/b%2Fc	git:example.org/a/b%2Fc	example.org/a/b%2Fc
+git:example.org/%61/b	git:example.org/%61/b	example.org/%61/b
+git:github.com/u/r@v1@v2	git:github.com/u/r	github.com/u/r	v1@v2
+git:github.com/u/r@%ZZ	git:github.com/u/r	github.com/u/r	%ZZ
+https://github.com/u/r#%ZZ	git:github.com/u/r	github.com/u/r
+git:github.com/u/r.git.git	git:github.com/u/r	github.com/u/r
+git:github.com/u/.git	git:github.com/u/	github.com/u
+git:github.com/u/r.GIT	git:github.com/u/r.GIT	github.com/u/r.GIT
+https://github.com	None
+git:localhost:8080/a/b	None
+git:a.b/c/d@e/f@g	git:a.b/c/d	a.b/c/d	e/f@g
+https://xn--fsq.example/a/b	git:xn--fsq.example/a/b	xn--fsq.example/a/b
+git:example.org/a/b#	git:example.org/a/b#	example.org/a/b#
+git:git@example.org:/a/b	None
+git:git@example.org:a	None
+ssh://example.org/a	None
+git:www.github.com/u/r	git:github.com/u/r	github.com/u/r
+git:github.com/u	git:github.com/github.com/u	github.com/github.com/u
+git:github.com/u/r/extra	git:github.com/u/r/extra	github.com/u/r/extra
+git:gitlab.com/u	git:github.com/gitlab.com/u	github.com/gitlab.com/u
+https://gitlab.com/a/b/c/d@v9	git:gitlab.com/a/b/c/d	gitlab.com/a/b/c/d	v9
+git:sourcehut:~u/r	git:git.sr.ht/~u/r	git.sr.ht/~u/r
+git:example.org/a/b@1234567	git:example.org/a/b	example.org/a/b	1234567
+git:EXAMPLE.org/a/b	git:EXAMPLE.org/a/b	EXAMPLE.org/a/b
+git:git@EXAMPLE.org:a/b	git:EXAMPLE.org/a/b	EXAMPLE.org/a/b
+git:git@GITLAB.com:g/r	git:gitlab.com/g/r	gitlab.com/g/r
+https://[::1]/a/b	git:[::1]/a/b	[::1]/a/b
+https://[::1]:8443/a/b@v1	git:[::1]/a/b	[::1]/a/b	v1
+ssh://git@[::1]/a/b	git:[::1]/a/b	[::1]/a/b
+git:[::1]/a/b	None
+git:git@[::1]:a/b	git:[/:1]:a/b	[/:1]:a/b
+https://[2001:DB8::1]/a/b	git:[2001:db8::1]/a/b	[2001:db8::1]/a/b
+https://[::ffff:127.0.0.1]/a/b	git:[::ffff:7f00:1]/a/b	[::ffff:7f00:1]/a/b
+https://[::1/a/b	None
+https://example.org/a/b?foo=bar	git:example.org/a/b	example.org/a/b
+https://example.org/a/b?foo=bar@v1	git:example.org/a/b	example.org/a/b
+https://example.org/a/b@v1?foo=bar	git:example.org/a/b	example.org/a/b	v1
+https://github.com/u/r?x=1	git:github.com/u/r	github.com/u/r
+https://github.com/u/r?x=1#v1	git:github.com/u/r	github.com/u/r	v1
+git:github.com/u/r?x=1	git:github.com/u/r	github.com/u/r
+git:example.org/a/b?x=1	git:example.org/a/b?x=1	example.org/a/b?x=1
+git:example.org/a/b@v1?x=1	git:example.org/a/b	example.org/a/b	v1?x=1
+https://127.0.0.1/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+https://127.1/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+https://0x7f.0.0.1/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+https://2130706433/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+https://010.0.0.1/a/b	git:8.0.0.1/a/b	8.0.0.1/a/b
+https://256.0.0.1/a/b	None
+https://1.2.3.4.5/a/b	None
+https://1.2.3/a/b@v1	git:1.2.0.3/a/b	1.2.0.3/a/b	v1
+ssh://git@127.0.0.1/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+git://0x7f000001/a/b	None
+git:127.0.0.1/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+git:git@127.0.0.1:a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+http://0177.0.0.1:80/a/b	git:127.0.0.1/a/b	127.0.0.1/a/b
+https://example.123/a/b	None
+https://example.0x1/a/b	None
+https://1.2.3.4./a/b	git:1.2.3.4/a/b	1.2.3.4/a/b
+https://foo.0/a/b	None
+https://example.org/a/b?x='y'@v1	git:example.org/a/b	example.org/a/b
+https://[::1]	None
+https://[0:0:0:0:0:0:0:1]/a/b	git:[::1]/a/b	[::1]/a/b
+https://[1::2::3]/a/b	None
+https://[::1]x/a/b	None
+https://u@[::1]:22/a/b@v2	git:[::1]/a/b	[::1]/a/b	v2
+https://example.org?x/a/b	None
+https://example.org/a/b?@v1	git:example.org/a/b	example.org/a/b
+git:example.org/a/b@v1#x?y	git:example.org/a/b	example.org/a/b	v1#x?y
+https://github.com/u/r@v1?x=1	git:github.com/u/r	github.com/u/r	v1
+ssh://git@example.org/a/b?x	git:example.org/a/b	example.org/a/b
+git:github.com/u/r#v1?x	git:github.com/u/r	github.com/u/r	v1?x
+https://0x/a/b	git:0.0.0.0/a/b	0.0.0.0/a/b
+https://0x.0x.0/a/b	git:0.0.0.0/a/b	0.0.0.0/a/b
+https://4294967295/a/b	git:255.255.255.255/a/b	255.255.255.255/a/b
+https://4294967296/a/b	None
+https://1.16777215/a/b	git:1.255.255.255/a/b	1.255.255.255/a/b
+https://09.0.0.1/a/b	None
+https://a.b.1/a/b	None
+https://[1:2:3:4:5:6:7:8]/a/b	git:[1:2:3:4:5:6:7:8]/a/b	[1:2:3:4:5:6:7:8]/a/b
+https://[1:0:0:2:0:0:0:3]/a/b	git:[1:0:0:2::3]/a/b	[1:0:0:2::3]/a/b
+https://[1:0:2:3:4:5:6:7]/a/b	git:[1:0:2:3:4:5:6:7]/a/b	[1:0:2:3:4:5:6:7]/a/b
+https://[::1.2.3.4]/a/b	git:[::102:304]/a/b	[::102:304]/a/b
+https://[::01.2.3.4]/a/b	None
+https://[1:2:3:4:5:6:1.2.3.4]/a/b	git:[1:2:3:4:5:6:102:304]/a/b	[1:2:3:4:5:6:102:304]/a/b
+https://[1:2:3:4:5:6:7:1.2.3.4]/a/b	None
+https://[]/a/b	None
+https://[:1]/a/b	None
+https://[::1]:/a/b	git:[::1]/a/b	[::1]/a/b
+ssh://[::1]:2222/a/b@v1	git:[::1]/a/b	[::1]/a/b	v1
+git://[::1]/a/b	None
+git:git@example.org:a/b?x=1@v1	git:example.org/a/b?x=1	example.org/a/b?x=1	v1
+https://example.org/a/b/?x	git:example.org/a/b/	example.org/a/b
+https://example.org/a/b@v1/?x	git:example.org/a/b	example.org/a/b	v1/
+https://github.com/u/r.git?x#v1	git:github.com/u/r	github.com/u/r	v1
+git:git@github.com:u/r?x	git:github.com/u/r	github.com/u/r
+git:https://[::1]/a/b@v1	git:[::1]/a/b	[::1]/a/b	v1
+git:github.com/u//r	git:github.com/u//r	github.com/u/r
+git:github.com/u/r@v1~1	git:github.com/u/r	github.com/u/r	v1~1
+git:github.com/u/r@:/msg	git:github.com/u/r	github.com/u/r	:/msg
+git:example.org/a/b@HEAD~2	git:example.org/a/b	example.org/a/b	HEAD~2
+git:[::1.2.3.4]/a/b#v1	git:[::1.2.3.4]/a/b#v1	[::1.2.3.4]/a/b#v1
+git:[::1.2.3.4]/a/./b?x=1@v1	git:[::1.2.3.4]/a/./b?x=1	[::1.2.3.4]/a/b?x=1	v1
+https://example.org/a/b?filter[]=x	git:example.org/a/b	example.org/a/b
+https://example.org/a/b?filter[]=x@v1	git:example.org/a/b	example.org/a/b
+https://example.org/a/b@v1?filter[]=x	git:example.org/a/b	example.org/a/b	v1
+https://[::1]/a/b?x[0]=1	git:[::1]/a/b	[::1]/a/b
+https://[::1]/a/b@v1?x[0]=1	git:[::1]/a/b	[::1]/a/b	v1
+https://github.com/u/r?a[]=1#v1	git:github.com/u/r	github.com/u/r	v1
+https://github.com/u/r#v1?a[]	git:github.com/u/r	github.com/u/r	v1?a[]
+git:example.org/a/b?x[]	git:example.org/a/b?x[]	example.org/a/b?x[]
+git:example.org/a/b@v1?x[]	git:example.org/a/b	example.org/a/b	v1?x[]
+git:github.com/u/r?x[]	git:github.com/u/r	github.com/u/r
+git:git@example.org:a/b?x[]	git:example.org/a/b?x[]	example.org/a/b?x[]
+ssh://git@example.org/a/b?x[1]	git:example.org/a/b	example.org/a/b
+https://example.org?x[]/a/b	None
+https://example.org/a/b?[::1]	git:example.org/a/b	example.org/a/b
+git:git@exa?mple[1]:a/b	git:exa?mple[1]/a/b	exa?mple[1]/a/b

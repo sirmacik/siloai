@@ -1,0 +1,1 @@
+podman run --rm -i --userns=keep-id:uid=1000\,gid=1000 -e HOME=/home/dev --cap-drop=ALL --security-opt=no-new-privileges --detach-keys= -w /home/dev siloai-debian:latest claude --dangerously-skip-permissions

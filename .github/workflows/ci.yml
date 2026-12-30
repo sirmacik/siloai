@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+      - name: Go tests
+        working-directory: core
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=vendor
+        run: go test ./...
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Syntax check
+        run: git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+      - name: Shellcheck gate
+        run: bash test/shellcheck-gate.sh --exclude core/vendor . test/fixtures/shellcheck-baseline.tsv
